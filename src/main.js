@@ -14,6 +14,7 @@ import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } fr
 import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
 import { mountPlayer } from './ui/player.js';
 import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
+import { mountBuglog } from './buglog/ui.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO_MODE = params.get('demo');
@@ -203,6 +204,7 @@ async function boot() {
   mountPlayer(ctx);
   renderView();
   renderBanner();
+  ctx.buglog = mountBuglog({ ctx, adapter, version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '', demo: DEMO });
 
   store.on('library', () => ctx.view && ctx.view.onLibrary && ctx.view.onLibrary());
   let stT; store.on('state', () => { clearTimeout(stT); stT = setTimeout(() => ctx.view && ctx.view.onState && ctx.view.onState(), 30); });

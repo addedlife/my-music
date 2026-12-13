@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+const PORT = process.env.PW_PORT || 4173; // set PW_PORT to run alongside another preview server
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 45000,
@@ -8,14 +9,14 @@ export default defineConfig({
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: 'http://127.0.0.1:4173/',
+    baseURL: 'http://127.0.0.1:' + PORT + '/',
     channel: 'chrome',
     acceptDownloads: true,
     launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
   },
   webServer: {
-    command: 'npx vite preview --port 4173 --strictPort --host 127.0.0.1',
-    url: 'http://127.0.0.1:4173/',
+    command: 'npx vite preview --port ' + PORT + ' --strictPort --host 127.0.0.1',
+    url: 'http://127.0.0.1:' + PORT + '/',
     reuseExistingServer: false,
     timeout: 60000,
   },
