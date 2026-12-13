@@ -1,9 +1,10 @@
 import * as idb from '../storage/idb.js';
 
 export class DownloadManager extends EventTarget {
-  constructor({ adapter, store, concurrency = 3 }) {
+  constructor({ adapter, store, concurrency = 3, onBlob }) {
     super();
-    this.adapter = adapter; this.store = store;
+    this.adapter = adapter; this.store = store; this.onBlob = onBlob;
+    this.force = new Set(); this.failedAt = new Map();
     this.concurrency = Math.max(2, Math.min(3, concurrency));
     this.queue = []; this.active = new Map();
     this.total = 0; this.done = 0; this.failed = 0; this.lastError = '';
@@ -12,11 +13,13 @@ export class DownloadManager extends EventTarget {
   progress() { return { total: this.total, done: this.done, failed: this.failed, active: this.active.size, queued: this.queue.length, running: this.running, error: this.lastError }; }
   emit() { this.dispatchEvent(new Event('progress')); }
 
-  enqueue(ids) {
+  // force: re-download copies that are already offline (replaced files)
+  enqueue(ids, { force = false } = {}) {
     if (!this.running) { this.total = 0; this.done = 0; this.failed = 0; this.lastError = ''; }
     let n = 0;
     for (const id of ids) {
-      if (this.store.offline.has(id) || this.active.has(id) || this.queue.includes(id)) continue;
+      if ((!force && this.store.offline.has(id)) || this.active.has(id) || this.queue.includes(id)) continue;
+      if (force) this.force.add(id);
       this.queue.push(id); this.store.downloading.add(id); n++;
     }
     this.total += n;
@@ -38,20 +41,29 @@ export class DownloadManager extends EventTarget {
   }
   async runOne(id, ctl) {
     try {
-      let blob = await idb.getCached(id);
+      const forced = this.force.delete(id);
+      let blob = forced ? null : await idb.getCached(id);
+      const t = this.store.byId.get(id); const d = this.store.driveInfo.get(id);
+      // A cached copy from before the file was replaced must not be re-pinned as if it were current
+      if (blob && !forced && this.adapter.kind !== 'mock' && t && ((d && d.size) || t.size) && blob.size !== ((d && d.size) || t.size)) blob = null;
       if (!blob) blob = await this.adapter.fetchAudio(id, ctl.signal);
       if (ctl.signal.aborted) return;
-      await idb.putPinned(id, blob);
-      this.store.offline.add(id);
+      await idb.putPinned(id, blob, { srcSize: (d && d.size) || (t && t.size) || 0, srcMod: (d && d.modifiedTime) || '', srcMd5: (d && d.md5) || '' });
+      this.store.offline.add(id); this.store.stale.delete(id); this.failedAt.delete(id);
+      if (this.onBlob && t) { try { this.onBlob(t, blob); } catch {} }
       this.done++;
     } catch (e) {
       if (e && e.name === 'AbortError') return;
+      this.failedAt.set(id, Date.now());
       this.failed++;
       this.lastError = e && e.name === 'QuotaError' ? 'Storage is full — some songs were not saved.' : e && e.name === 'AuthRequiredError' ? 'Reconnect Google Drive to download.' : (e && e.message) || 'Download failed';
       if (e && (e.name === 'QuotaError' || e.name === 'AuthRequiredError')) this.cancel(false);
     }
   }
+  // Quietly re-download copies that no longer match Drive (skips ones that failed in the last 10 minutes)
+  refreshStale(ids) { return this.enqueue(ids.filter((id) => Date.now() - (this.failedAt.get(id) || 0) > 600000), { force: true }); }
   cancel(resetError = true) {
+    this.force.clear();
     for (const id of this.queue) this.store.downloading.delete(id);
     this.total -= this.queue.length;
     this.queue = [];

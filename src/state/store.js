@@ -8,6 +8,7 @@ export const store = {
   tracks: [], byId: new Map(), search: new Map(),
   state: createEmptyState(), deviceId: '',
   offline: new Set(), downloading: new Set(), lruIds: new Set(),
+  stale: new Set(), driveInfo: new Map(), // stale = offline copies that no longer match the Drive file; driveInfo = fileId -> { size, modifiedTime }
   extraTracks: [], indexMeta: null, hasInstrumental: false,
   models: [], archives: [],
 

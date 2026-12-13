@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
+import { APP_VERSION, MIN_SAFE_VERSION } from './src/version.js';
+import { CHANGELOG } from './src/changelog.js';
 
 // Fills public/sw.js's PRECACHE list with every built file so an offline launch works
 // right after the first online visit, and versions the cache so updates replace it.
@@ -22,6 +24,9 @@ function swPrecache() {
       const build = h.digest('hex').slice(0, 12);
       const src = readFileSync(swPath, 'utf8').replace("const BUILD = 'dev';", "const BUILD = '" + build + "';").replace('const PRECACHE = [];', 'const PRECACHE = ' + JSON.stringify(list) + ';');
       writeFileSync(swPath, src);
+      // version.json: what the running app polls to learn a newer build is live (never precached, never cached by the SW)
+      const entry = CHANGELOG.find((e) => e.version === APP_VERSION);
+      writeFileSync(join(outDir, 'version.json'), JSON.stringify({ version: APP_VERSION, build, buildTime: new Date().toISOString(), minSafeVersion: MIN_SAFE_VERSION, notes: entry ? entry.notes : [] }) + '\n');
     },
   };
 }

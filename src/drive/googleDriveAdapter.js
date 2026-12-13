@@ -112,7 +112,7 @@ export class GoogleDriveAdapter extends EventTarget {
     files.sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
     return files[0] || null;
   }
-  async downloadJson(id, signal) { return this.json(API + '/files/' + encodeURIComponent(id) + '?alt=media', {}, { signal }); }
+  async downloadJson(id, signal) { return this.json(API + '/files/' + encodeURIComponent(id) + '?alt=media', { cache: 'no-store' }, { signal }); }
   async fetchAudio(fileId, signal) {
     const res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', {}, { signal, retries: 3 });
     return res.blob();

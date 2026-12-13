@@ -77,13 +77,24 @@ export class MockDriveAdapter extends EventTarget {
     this.real = real; // ?demo=real: local-only fixture mode; index + audio are fetched from ./__real__/ (never shipped)
     this.kind = 'mock'; this.latency = latency; this.cache = new Map();
     this.index = { version: 1, generatedAt: '2026-01-01T00:00:00Z', tracks: mockTracks() };
+    this.version = 1; this.modified = new Map(); this.rev = new Map(); this.coverOverride = new Map();
+  }
+  // test hook: pretend the file was replaced in place on Drive (same fileId, new size + modifiedTime) and the index was regenerated
+  bumpFile(fileId) {
+    const t = this.index.tracks.find((x) => x.fileId === fileId); if (!t) return;
+    t.size += 777; this.version++; this.modified.set(fileId, '2026-02-0' + (1 + (this.version % 9)) + 'T00:00:00.000Z');
+  }
+  // test hook: the file's BYTES changed on Drive but not its size (e.g. only the embedded cover was swapped): new md5 + modifiedTime, new cover, index untouched
+  replaceContent(fileId, { cover }) {
+    const n = (this.rev.get(fileId) || 0) + 1; this.rev.set(fileId, n); this.modified.set(fileId, '2026-03-0' + (1 + (n % 9)) + 'T10:00:00.000Z');
+    if (cover !== undefined) this.coverOverride.set(fileId, cover);
   }
   isConfigured() { return true; }
   hasValidToken() { return true; }
   preload() {}
   async connect() {}
   disconnect() {}
-  async getIndexMeta() { await abortableSleep(this.latency); return { id: 'mock-index', modifiedTime: '2026-01-01T00:00:00.000Z', md5Checksum: 'mock-v1' }; }
+  async getIndexMeta() { await abortableSleep(this.latency); return { id: 'mock-index', modifiedTime: '2026-01-01T00:00:00.000Z', md5Checksum: 'mock-v' + this.version }; }
   async downloadJson() {
     await abortableSleep(this.latency);
     if (this.real) { const r = await fetch('./__real__/index.json'); if (!r.ok) throw new Error('fixture index missing'); this.index = await r.json(); }
@@ -108,14 +119,14 @@ export class MockDriveAdapter extends EventTarget {
     await abortableSleep(this.latency);
     this.rangeCalls = (this.rangeCalls || 0) + 1;
     if (this.real) return new Uint8Array(0);
-    const c = demoCoverIndex(fileId);
+    const c = this.coverOverride.has(fileId) ? this.coverOverride.get(fileId) : demoCoverIndex(fileId);
     const bytes = c < 0 ? makeToneWav({ seconds: 0.01 }) : await coverTag(c);
     if (bytes instanceof Blob) return new Uint8Array(await bytes.arrayBuffer()).slice(start, end + 1);
     return bytes.slice(start, end + 1);
   }
   async listMp3Files() {
     await abortableSleep(this.latency);
-    const files = this.index.tracks.map((t) => ({ id: t.fileId, name: t.filename, size: t.size, createdTime: '2026-01-01T00:00:00Z' }));
+    const files = this.index.tracks.map((t) => ({ id: t.fileId, name: t.filename, size: t.size, md5Checksum: 'm' + (this.rev.get(t.fileId) || 0) + '-' + t.size, createdTime: '2026-01-01T00:00:00Z', modifiedTime: this.modified.get(t.fileId) || '2026-01-01T00:00:00Z' }));
     files.push({ id: 'demo-new-001', name: '17_01 - Fresh Upload.mp3', size: 4100000, createdTime: '2026-03-01T12:00:00Z' });
     files.push({ id: 'demo-new-002', name: '17_02 - נִגּוּן חָדָשׁ.mp3', size: 3900000, createdTime: '2026-03-02T12:00:00Z' });
     return files;

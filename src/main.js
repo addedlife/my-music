@@ -15,6 +15,8 @@ import { libraryView, playlistsView, metricsView, offlineView } from './ui/views
 import { mountPlayer } from './ui/player.js';
 import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
 import { mountBuglog } from './buglog/ui.js';
+import { computeStale, canAutoRefresh } from './offline/staleness.js';
+import { initUpdates, mountUpdates, versionLabelHtml } from './ui/update.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO_MODE = params.get('demo');
@@ -23,8 +25,8 @@ idb.setDbName(DEMO_MODE === 'real' ? 'dmp-real' : DEMO ? 'dmp-demo' : 'dmp');
 const setupImported = consumeSetupHash();
 const adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
 const sync = new SyncManager({ adapter, store });
-art.attach({ adapter, getTrack: (id) => store.byId.get(id), concurrency: 3 });
-const downloads = new DownloadManager({ adapter, store, concurrency: 3 });
+art.attach({ adapter, getTrack: (id) => store.byId.get(id), getInfo: (id) => store.driveInfo.get(id), concurrency: 3 });
+const downloads = new DownloadManager({ adapter, store, concurrency: 3, onBlob: (t, blob) => art.request(t, { high: false, blob }).catch(() => {}) });
 
 const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Offline & Sync', 'sync']];
 
@@ -39,14 +41,43 @@ const ctx = {
 
 function artworkUrl(size) { return new URL('./icon-' + (size >= 512 ? 512 : 192) + '.png', location.href).href; }
 
+const trustBlobSize = () => adapter.kind !== 'mock'; // the demo adapter's "files" are synthetic, so their sizes mean nothing
+const wantSize = (t) => { const d = store.driveInfo.get(t.fileId); return (d && d.size) || t.size || 0; };
+const srcInfo = (t) => { const d = store.driveInfo.get(t.fileId); return { srcSize: (d && d.size) || t.size || 0, srcMod: (d && d.modifiedTime) || '', srcMd5: (d && d.md5) || '' }; };
+
 async function resolveBlob(track, signal) {
   const cached = await idb.getCached(track.fileId);
-  if (cached) return cached;
+  if (cached) {
+    // The Drive file was replaced since this copy was saved: fetch the new one now (next play), fall back to the old copy if that fails
+    const stale = store.stale.has(track.fileId) || (trustBlobSize() && wantSize(track) && cached.size !== wantSize(track) && !store.offline.has(track.fileId));
+    if (!stale || !adapter.hasValidToken() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return cached;
+    try {
+      const fresh = await adapter.fetchAudio(track.fileId, signal);
+      if (store.offline.has(track.fileId)) { await idb.putPinned(track.fileId, fresh, srcInfo(track)); store.stale.delete(track.fileId); }
+      else idb.putLru(track.fileId, fresh).catch(() => {});
+      art.request(track, { high: true, blob: fresh }).catch(() => {});
+      return fresh;
+    } catch (e) { if (e && e.name === 'AbortError') throw e; return cached; }
+  }
   const blob = await adapter.fetchAudio(track.fileId, signal);
   art.request(track, { high: true, blob }).catch(() => {}); // the whole file is already here: read its cover for free
   idb.putLru(track.fileId, blob).then(() => idb.lruInfo()).then((i) => { store.lruIds = new Set(i.ids); }).catch(() => {});
   return blob;
 }
+
+// Work out which offline copies no longer match Drive; quietly refresh them when that is cheap (Wi-Fi / desktop), else on next play.
+ctx.offlinePolicy = { auto: true };
+let staleT = 0;
+async function recomputeStale() {
+  try {
+    const recs = await idb.pinnedRecords();
+    store.stale = new Set(computeStale(recs, store.byId, store.driveInfo, { trustBlobSize: trustBlobSize() }));
+    store.emit('offline');
+    if (store.stale.size && ctx.offlinePolicy.auto && canAutoRefresh() && adapter.hasValidToken()) downloads.refreshStale([...store.stale]);
+  } catch {}
+}
+const recomputeStaleSoon = () => { clearTimeout(staleT); staleT = setTimeout(recomputeStale, 400); };
+ctx.recomputeStale = recomputeStale;
 
 // ---------- actions ----------
 const A = ctx.actions;
@@ -151,8 +182,8 @@ function renderShell() {
   $('#app').innerHTML = '<div class="app">' +
     '<nav class="nav" aria-label="Main"><div class="brand"><span class="logo"><img src="./icon-192.png" alt=""></span><span>My Music</span></div>' +
     TABS.map(([id, l, ic]) => '<button class="tab" data-tab="' + id + '" data-testid="tab-' + id + '">' + icon(ic, 22) + '<span>' + l + '</span></button>').join('') +
-    '<div class="nav-foot"><span class="nav-note" data-testid="mode-note">' + (DEMO ? 'Demo library' : 'Private · Google Drive') + '</span></div></nav>' +
-    '<main class="main"><div id="banner"></div><div class="top-actions"><button class="ic glass" data-testid="theme-toggle" aria-label="Toggle light or dark theme">' + icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun', 19) + '</button></div><div id="view" class="view"></div></main>' +
+    '<div class="nav-foot">' + versionLabelHtml() + '<span class="nav-note" data-testid="mode-note">' + (DEMO ? 'Demo library' : 'Private · Google Drive') + '</span></div></nav>' +
+    '<main class="main"><div id="banner"></div><div class="top-actions">' + versionLabelHtml('version-label-top', 'ver-top') + '<button class="ic glass" data-testid="theme-toggle" aria-label="Toggle light or dark theme">' + icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun', 19) + '</button></div><div id="view" class="view"></div></main>' +
     '<div id="mini" class="mini"></div></div><div id="sheet" class="sheet" hidden></div>';
   $('.nav').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) ctx.nav(b.dataset.tab); });
   $('[data-testid="theme-toggle"]').onclick = (e) => {
@@ -181,6 +212,7 @@ function renderBanner() {
 }
 
 async function boot() {
+  initUpdates();
   renderShell();
   const [index, extra, state, deviceId, indexMeta, pinned] = await Promise.all([idb.metaGet('index'), idb.metaGet('extraTracks'), idb.metaGet('state'), idb.metaGet('deviceId'), idb.metaGet('indexMeta'), idb.pinnedIds()]);
   store.deviceId = deviceId || (crypto.randomUUID ? crypto.randomUUID() : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -206,7 +238,10 @@ async function boot() {
   renderBanner();
   ctx.buglog = mountBuglog({ ctx, adapter, version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '', demo: DEMO });
 
-  store.on('library', () => ctx.view && ctx.view.onLibrary && ctx.view.onLibrary());
+  store.on('library', () => { ctx.view && ctx.view.onLibrary && ctx.view.onLibrary(); recomputeStaleSoon(); });
+  // Drive says some MP3s changed in place (new cover or new audio, same file id): forget their cached cover and auto-cached copy, read the new cover
+  store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); } recomputeStaleSoon(); });
+  window.addEventListener('online', () => { if (adapter.hasValidToken()) sync.fullSync().catch(() => {}); });
   let stT; store.on('state', () => { clearTimeout(stT); stT = setTimeout(() => ctx.view && ctx.view.onState && ctx.view.onState(), 30); });
   store.on('offline', () => ctx.view && ctx.view.onOffline && ctx.view.onOffline());
   store.on('dirty', () => sync.schedulePush(DEMO ? 800 : 4000));
@@ -215,12 +250,16 @@ async function boot() {
   adapter.addEventListener('authrequired', renderBanner);
   adapter.addEventListener('authchange', () => { renderBanner(); if (adapter.hasValidToken()) art.rescan(); });
   art.observe();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') store.flush(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') store.flush();
+    else if (!DEMO && adapter.hasValidToken() && Date.now() - (sync.status.lastSyncAt || 0) > 5 * 60000) sync.fullSync().catch(() => {}); // pick up a regenerated library index / replaced files
+  });
 
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
   adapter.preload();
   if (adapter.hasValidToken()) sync.fullSync().catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
   ctx.art = art;
+  ctx.updates = mountUpdates();
   if (DEMO) window.__dmp = ctx; // debugging + tests: demo mode only, never with a real Drive library
   document.documentElement.dataset.ready = '1';
 }
@@ -228,5 +267,5 @@ async function boot() {
 boot();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {}));
 }

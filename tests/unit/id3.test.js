@@ -107,7 +107,7 @@ describe.skipIf(!existsSync(SAMPLE))('ID3 APIC parser on a real tagged MP3 (loca
     let maxEnd = 0; const rd = readFromBytes(file);
     const p = await extractArt(async (s, e) => { maxEnd = Math.max(maxEnd, Math.min(e + 1, file.length)); return rd(s, e); });
     expect(p).not.toBeNull();
-    expect(maxEnd).toBeLessThanOrEqual(Math.max(h.total, 98304));
+    expect(maxEnd).toBeLessThanOrEqual(Math.max(h.total, 131072));
     expect(maxEnd).toBeLessThan(file.length / 10);
   });
 });

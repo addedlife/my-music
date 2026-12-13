@@ -6,6 +6,7 @@ import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, SMA
 import { livePlaylists, getTrackStats } from '../state/crdt.js';
 import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
+import { APP_VERSION } from '../version.js';
 
 // ---------------- shared track list view ----------------
 function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '' }) {
@@ -265,6 +266,7 @@ export function offlineView(ctx, root) {
         '<p class="muted small" data-testid="dl-filtered-note">Library View uses the search and filters set on the Library tab: <b>' + escapeHtml(ctx.actions.filterSummary()) + '</b></p></section>' +
       '<section class="panel"><h2 class="sec-h">Storage</h2><div class="meter" data-testid="storage-meter"><i style="width:' + pct.toFixed(1) + '%"></i></div><p class="muted small">' + fmtBytes(est.usage) + ' used of ' + fmtBytes(est.quota) + ' available to this app' + (persisted ? ' · protected from cleanup' : '') + '</p>' + (persisted ? '' : '<div class="row-btns"><button class="btn tonal sm" data-o="persist">Keep downloads safe</button></div>') + '</section>' +
       '<section class="panel"><h2 class="sec-h">Auto-cache</h2><p class="muted small" data-testid="lru-info">The last ' + idb.LRU_MAX + ' songs you streamed stay cached for instant replay. Now: ' + lru.count + ' songs, ' + fmtBytes(lru.size) + '.</p><div class="row-btns"><button class="btn tonal sm" data-o="lru-clear" data-testid="lru-clear">Clear cache</button></div></section>' +
+      '<section class="panel"><h2 class="sec-h">' + icon('sparkle', 18) + 'About</h2><p class="muted small" data-testid="about-version">My Music <b>v' + APP_VERSION + '</b></p><div class="row-btns"><button class="btn tonal sm" data-o="whatsnew" data-testid="about-whatsnew">What\'s new</button><button class="btn tonal sm" data-o="checkupdate" data-testid="about-check">Check for updates</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">Backup</h2><p class="muted small">Export your ratings, play counts, notes and playlists as JSON, or import a backup (it merges, never overwrites).</p><div class="row-btns"><button class="btn tonal sm" data-o="export" data-testid="export-state">' + icon('download', 16) + 'Export State JSON</button><label class="btn tonal sm file-btn">' + icon('upload', 16) + 'Import State JSON<input type="file" accept="application/json,.json" data-testid="import-state" hidden></label></div></section>' +
       '</div></div>';
   };
@@ -284,6 +286,8 @@ export function offlineView(ctx, root) {
     else if (a === 'dl-clear') { if (await confirmBox('Remove all downloads?', 'Songs stay in your Drive library; they just won’t play offline on this device.', { ok: 'Remove', danger: true })) { await ctx.downloads.clearAll(); toast('Downloads removed'); render(); } }
     else if (a === 'persist') { const ok = await idb.requestPersist(); toast(ok ? 'Downloads are protected' : 'Your browser decides storage protection automatically'); render(); }
     else if (a === 'lru-clear') { await idb.clearLru(); toast('Cache cleared'); render(); }
+    else if (a === 'whatsnew') ctx.updates && ctx.updates.openWhatsNew();
+    else if (a === 'checkupdate') { const r = ctx.updates && await ctx.updates.check({ force: true }); toast(!r ? 'Couldn’t check right now' : r.kind === 'available' ? 'Version ' + r.info.version + ' is ready' : 'You’re on the latest version'); }
     else if (a === 'export') A.exportState();
   };
   root.onchange = (e) => { const i = e.target.closest('[data-testid="import-state"]'); if (i && i.files[0]) { ctx.actions.importState(i.files[0]).then(render); i.value = ''; } };

@@ -99,7 +99,7 @@ function concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a);
 // read(start, endInclusive) -> Promise<Uint8Array> (may return fewer bytes near the end of the file).
 // Reads the tag header, then exactly the rest of the tag. The first read is a bit larger than 10 bytes so
 // that a typical tag (lyrics + one cover) arrives in a single request.
-export async function extractArt(read, { firstChunk = 98304, maxTag = 8 * 1024 * 1024 } = {}) {
+export async function extractArt(read, { firstChunk = 131072, maxTag = 8 * 1024 * 1024 } = {}) {
   const head = await read(0, firstChunk - 1);
   const h = parseHeader(head); if (!h || h.total > maxTag) return null;
   let tag = head;

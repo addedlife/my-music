@@ -549,3 +549,28 @@ test('@phone metrics screen fits a phone: no sideways overflow, tappable rows ar
   const small = await page.evaluate(() => [...document.querySelectorAll('[data-testid=view-metrics] .m-row, [data-testid=view-metrics] .see-all, [data-testid=view-metrics] .chip, [data-testid=play-never]')].filter((e) => e.getBoundingClientRect().height < 38).length);
   expect(small).toBe(0);
 });
+
+// ---------- Drive files replaced in place (same fileId): offline copies must follow ----------
+const pinnedRec = (page, id) => page.evaluate((fid) => new Promise((res) => { const o = indexedDB.open('dmp-demo'); o.onsuccess = () => { const q = o.result.transaction('audioBlobs').objectStore('audioBlobs').get(fid); q.onsuccess = () => res(q.result ? { srcSize: q.result.srcSize, srcMod: q.result.srcMod } : null); }; }), id);
+
+test('a replaced Drive file is noticed: stale offline copy refreshes on next play, or quietly on its own', async ({ page }) => {
+  await boot(page);
+  const base = await page.evaluate(() => window.__dmp.store.byId.get('demo-002').size);
+  await page.evaluate(() => window.__dmp.downloads.enqueue(['demo-002']));
+  await expect.poll(() => page.evaluate(() => window.__dmp.store.offline.has('demo-002'))).toBe(true);
+  expect((await pinnedRec(page, 'demo-002')).srcSize).toBe(base);
+
+  // 1) auto-refresh off (e.g. cellular): the new index is picked up, the copy is flagged stale and refreshed when the song is next played
+  await page.evaluate(async () => { const c = window.__dmp; c.offlinePolicy.auto = false; c.adapter.bumpFile('demo-002'); await c.sync.syncNow(); });
+  await expect.poll(() => page.evaluate(() => window.__dmp.store.byId.get('demo-002').size)).toBe(base + 777); // new library index was loaded
+  await expect.poll(() => page.evaluate(() => window.__dmp.store.stale.has('demo-002'))).toBe(true);
+  expect((await pinnedRec(page, 'demo-002')).srcSize).toBe(base); // untouched until played
+  await page.evaluate(() => window.__dmp.engine.playList(['demo-002'], 0, { shuffle: false }));
+  await expect.poll(async () => (await pinnedRec(page, 'demo-002')).srcSize).toBe(base + 777);
+  expect(await page.evaluate(() => window.__dmp.store.stale.has('demo-002'))).toBe(false);
+
+  // 2) auto-refresh on (Wi-Fi / desktop): re-downloaded in the background, no play needed
+  await page.evaluate(async () => { const c = window.__dmp; c.engine.pause(); c.offlinePolicy.auto = true; c.adapter.bumpFile('demo-002'); await c.sync.syncNow(); });
+  await expect.poll(async () => (await pinnedRec(page, 'demo-002')).srcSize, { timeout: 10000 }).toBe(base + 1554);
+  expect(await page.evaluate(() => [window.__dmp.store.stale.size, window.__dmp.store.offline.has('demo-002')])).toEqual([0, true]);
+});

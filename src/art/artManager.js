@@ -8,11 +8,13 @@ import * as idb from '../storage/idb.js';
 const THUMB_PX = 160;
 const NEG_TTL = 60 * 60 * 1000;   // re-check "no art" results after an hour (files may be replaced with art-bearing versions)
 const FAIL_RETRY = 60 * 1000;     // transient failures: try again after a minute
+const ART_SCHEMA = 2;             // bump to drop every saved "no cover" answer on the next launch
+const fpOf = (info) => (info ? info.md5 || info.modifiedTime || '' : '');
 
 export class ArtManager extends EventTarget {
   constructor() {
     super();
-    this.adapter = null; this.getTrack = () => null; this.concurrency = 3;
+    this.adapter = null; this.getTrack = () => null; this.getInfo = () => null; this.concurrency = 3;
     this.map = new Map();        // key -> { hash|null, size, at }
     this.thumbUrls = new Map();  // hash -> object URL (160px JPEG)
     this.fullUrls = new Map();   // hash -> object URL (original image)
@@ -24,11 +26,18 @@ export class ArtManager extends EventTarget {
     this.stats = { remote: 0, blob: 0 };
   }
 
-  attach({ adapter, getTrack, concurrency }) { this.adapter = adapter; if (getTrack) this.getTrack = getTrack; if (concurrency) this.concurrency = concurrency; }
+  attach({ adapter, getTrack, getInfo, concurrency }) { this.adapter = adapter; if (getTrack) this.getTrack = getTrack; if (getInfo) this.getInfo = getInfo; if (concurrency) this.concurrency = concurrency; }
 
   async init() {
     try {
       const [entries, thumbs] = await Promise.all([idb.artMapAll(), idb.artThumbAll()]);
+      // Upgrade: "this song has no cover" answers saved by an older version are thrown away (the files may have been replaced since)
+      if ((await idb.metaGet('artSchema')) !== ART_SCHEMA) {
+        const neg = entries.filter(([, v]) => !v || !v.hash).map(([k]) => k);
+        if (neg.length) await idb.artMapDelete(neg).catch(() => {});
+        const drop = new Set(neg); entries.splice(0, entries.length, ...entries.filter(([k]) => !drop.has(k)));
+        await idb.metaSet('artSchema', ART_SCHEMA).catch(() => {});
+      }
       for (const [k, v] of entries) this.map.set(k, v);
       for (const t of thumbs || []) if (t && t.blob) this.thumbUrls.set(t.hash, URL.createObjectURL(t.blob));
     } catch {}
@@ -37,10 +46,31 @@ export class ArtManager extends EventTarget {
   keyFor(track) { return track ? (track.artId ? 'a:' + track.artId : 'f:' + track.fileId) : ''; }
   hashFor(track) { const e = this.map.get(this.keyFor(track)); return e ? e.hash : null; }
   // Does this track still need a look? (unknown, size changed, or an old "no art" answer)
+  // Drive's own listing (size + md5/modifiedTime) is the truth about the file; the library index may lag behind it.
+  sizeOf(track) { const i = this.getInfo(track.fileId); return (i && i.size) || track.size || 0; }
   isValid(track) {
     const e = this.map.get(this.keyFor(track)); if (!e) return false;
-    if (!e.hash) return Date.now() - e.at < NEG_TTL && (track.artId || e.size === (track.size || 0));
-    return track.artId ? true : e.size === (track.size || 0);
+    const fp = fpOf(this.getInfo(track.fileId));
+    if (fp && e.fp && e.fp !== fp) return false;                   // the file changed on Drive since this cover was read
+    if (!e.hash && Date.now() - e.at >= NEG_TTL) return false;     // re-check "no cover" answers after an hour
+    return track.artId ? true : e.size === this.sizeOf(track);
+  }
+  // fileIds whose Drive file no longer matches the cover we cached for it
+  changedIds(driveInfo) {
+    const out = [];
+    for (const [fid, info] of driveInfo || []) {
+      const t = this.getTrack(fid); const e = this.map.get(this.keyFor(t || { fileId: fid })); if (!e) continue;
+      const fp = fpOf(info);
+      if (e.fp && fp ? e.fp !== fp : (info.size && e.size && e.size !== info.size)) out.push(fid);
+    }
+    return out;
+  }
+  // Forget the cover (and any "no cover" answer) of replaced files and look again at the ones on screen
+  invalidate(ids) {
+    const keys = [];
+    for (const id of ids) { const t = this.getTrack(id); const k = this.keyFor(t || { fileId: id }); keys.push(k); this.map.delete(k); this.failedAt.delete(k); const it = this.inflight.get(k); if (it && it.item) this.queue = this.queue.filter((x) => x !== it.item); }
+    idb.artMapDelete(keys).catch(() => {});
+    this.rescan();
   }
 
   // Synchronous: object URL if we already have the picture in memory, else null (UI shows the generated tile).
@@ -94,16 +124,18 @@ export class ArtManager extends EventTarget {
   async run({ track, key, blob }) {
     try {
       let found; let useBlob = blob || await idb.getCached(track.fileId).catch(() => null);
-      const online = !!(this.adapter && this.adapter.fetchRange && this.adapter.hasValidToken());
+      const online = !!(this.adapter && this.adapter.fetchRange && this.adapter.hasValidToken() && !(this.rangeErrors >= 3));
       // A downloaded copy of an older file (different size than the library says) loses to a fresh range read when online
-      if (useBlob && online && track.size && useBlob.size !== track.size && !blob) useBlob = null;
+      const want = this.sizeOf(track);
+      if (useBlob && online && want && useBlob.size !== want && !blob) useBlob = null;
       if (useBlob) { this.stats.blob++; found = await extractArt(readFromBlob(useBlob)); }
       else {
         if (!online) return; // not signed in: leave the tile, try again after sign-in (rescan)
         this.stats.remote++;
         found = await extractArt((s, e) => this.adapter.fetchRange(track.fileId, s, e));
+        this.rangeErrors = 0;
       }
-      const entry = { hash: null, size: track.size || 0, at: Date.now() };
+      const entry = { hash: null, size: this.sizeOf(track), fp: fpOf(this.getInfo(track.fileId)), at: Date.now() };
       if (found && found.data && found.data.length) entry.hash = await this.store(found);
       this.map.set(key, entry);
       idb.artMapPut(key, entry).catch(() => {});
@@ -111,6 +143,7 @@ export class ArtManager extends EventTarget {
       this.changed(entry.hash);
     } catch (e) {
       if (e && e.name === 'AuthRequiredError') return;
+      if (e && e.name === 'TypeError') this.rangeErrors = (this.rangeErrors || 0) + 1; // network/CORS failure: after 3 in a row stop range reads (covers still come from played / downloaded files)
       this.failedAt.set(key, Date.now());
     }
   }

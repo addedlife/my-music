@@ -38,12 +38,23 @@ async function run(store, mode, fn) {
 export const metaGet = (k) => run('meta', 'readonly', (s) => s.get(k));
 export const metaSet = (k, v) => run('meta', 'readwrite', (s) => s.put(v, k));
 
-export async function putPinned(fileId, blob) {
-  try { await run('audioBlobs', 'readwrite', (s) => s.put({ fileId, blob, size: blob.size, savedAt: Date.now() }, fileId)); }
+// extra: { srcSize, srcMod } = what Drive/the index said about this file when it was saved (used to spot replaced files)
+export async function putPinned(fileId, blob, extra = {}) {
+  try { await run('audioBlobs', 'readwrite', (s) => s.put({ fileId, blob, size: blob.size, savedAt: Date.now(), srcSize: extra.srcSize || 0, srcMod: extra.srcMod || '', srcMd5: extra.srcMd5 || '' }, fileId)); }
   catch (e) { if (isQuotaError(e)) throw new QuotaError(); throw e; }
 }
 export const deletePinned = (id) => run('audioBlobs', 'readwrite', (s) => s.delete(id));
 export const clearPinned = () => run('audioBlobs', 'readwrite', (s) => s.clear());
+// Metadata of every offline copy (no audio is read: only the record fields)
+export async function pinnedRecords() {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const out = []; const t = db.transaction('audioBlobs', 'readonly');
+    const req = t.objectStore('audioBlobs').openCursor();
+    req.onsuccess = () => { const c = req.result; if (!c) return; const v = c.value; out.push({ fileId: v.fileId || c.key, size: v.size || 0, srcSize: v.srcSize || 0, srcMod: v.srcMod || '', srcMd5: v.srcMd5 || '', savedAt: v.savedAt || 0 }); c.continue(); };
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
 export const pinnedIds = () => run('audioBlobs', 'readonly', (s) => s.getAllKeys());
 export async function pinnedSize() {
   const all = await run('audioBlobs', 'readonly', (s) => s.getAll());
@@ -90,6 +101,8 @@ export async function lruInfo() {
   const all = (await run('lruCache', 'readonly', (s) => s.getAll())) || [];
   return { count: all.length, size: all.reduce((a, r) => a + (r.size || 0), 0), ids: all.map((r) => r.fileId) };
 }
+// Drop auto-cached copies of files that were replaced on Drive
+export const deleteLru = (ids) => run('lruCache', 'readwrite', (s) => { for (const id of ids) s.delete(id); return null; });
 export const clearLru = () => run('lruCache', 'readwrite', (s) => s.clear());
 
 export async function storageEstimate() {
@@ -106,6 +119,7 @@ export const artMapAll = async () => {
   return (keys || []).map((k, i) => [k, vals[i]]);
 };
 export const artMapPut = (key, entry) => run('artMap', 'readwrite', (s) => s.put(entry, key));
+export const artMapDelete = (keys) => run('artMap', 'readwrite', (s) => { for (const k of keys) s.delete(k); return null; });
 export const artThumbAll = () => run('artThumb', 'readonly', (s) => s.getAll());
 export const artThumbHas = async (hash) => (await run('artThumb', 'readonly', (s) => s.getKey(hash))) !== undefined;
 export const artPut = async (hash, thumb, full) => {

@@ -15,7 +15,7 @@ export default defineConfig({
     launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
   },
   webServer: {
-    command: 'npx vite preview --port ' + PORT + ' --strictPort --host 127.0.0.1',
+    command: 'npx vite preview --port ' + PORT + ' --strictPort --host 127.0.0.1 --bypass-lock',
     url: 'http://127.0.0.1:' + PORT + '/',
     reuseExistingServer: false,
     timeout: 60000,

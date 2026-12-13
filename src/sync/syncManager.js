@@ -96,7 +96,17 @@ export class SyncManager extends EventTarget {
     await this.adapter.writeExtra({ version: 1, updatedAt: new Date().toISOString(), tracks: this.store.extraTracks }, meta ? meta.id : null);
   }
 
-  fullSync() { return this.run('Syncing…', async () => { await this.refreshIndex(); await this.pullExtra(); await this.pull(); await this.push(); }); }
+  // One listing of the MP3s folder gives the current size + modifiedTime of every file: how we notice files replaced in place.
+  async refreshDriveInfo() {
+    if (!this.adapter.listMp3Files) return;
+    try {
+      const files = await this.adapter.listMp3Files();
+      this.store.driveInfo = new Map(files.map((f) => [f.id, { size: Number(f.size) || 0, modifiedTime: f.modifiedTime || '', md5: f.md5Checksum || '' }]));
+      this.store.emit('driveinfo');
+    } catch (e) { if (e && e.name === 'AuthRequiredError') throw e; }
+  }
+
+  fullSync() { return this.run('Syncing…', async () => { await this.refreshIndex(); await this.refreshDriveInfo(); await this.pullExtra(); await this.pull(); await this.push(); }); }
   syncNow() { return this.fullSync(); }
 
   syncNewFiles() {
