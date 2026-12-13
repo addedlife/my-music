@@ -9,9 +9,9 @@ export const SLEEP_OPTIONS = [
 function shuffleArr(a) { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; }
 
 export class PlayerEngine extends EventTarget {
-  constructor({ getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, onError }) {
+  constructor({ getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, getArtwork, onError }) {
     super();
-    Object.assign(this, { getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, onError });
+    Object.assign(this, { getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, getArtwork, onError });
     // ONE persistent <audio> element for the whole app lifetime.
     const a = document.createElement('audio');
     a.id = 'dmp-audio'; a.preload = 'auto'; a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', '');
@@ -285,12 +285,18 @@ export class PlayerEngine extends EventTarget {
   updateMetadata() {
     const ms = navigator.mediaSession; const t = this.track;
     if (!ms || !t || typeof MediaMetadata === 'undefined') return;
+    const meta = (artwork) => new MediaMetadata({ title: t.title, artist: (t.model || 'My Library').replace(/\s*\(.*\)$/, ''), album: t.archive || 'Library', artwork });
     try {
-      ms.metadata = new MediaMetadata({
-        title: t.title, artist: (t.model || 'My Library').replace(/\s*\(.*\)$/, ''), album: t.archive || 'Library',
-        artwork: [{ src: this.artworkUrl(192), sizes: '192x192', type: 'image/png' }, { src: this.artworkUrl(512), sizes: '512x512', type: 'image/png' }],
-      });
+      // App icon first (instant), then the track's own cover as soon as it has been read from the file.
+      ms.metadata = meta([{ src: this.artworkUrl(192), sizes: '192x192', type: 'image/png' }, { src: this.artworkUrl(512), sizes: '512x512', type: 'image/png' }]);
     } catch {}
+    if (this.getArtwork && this.current) {
+      const id = this.current.id;
+      Promise.resolve(this.getArtwork(t)).then((list) => {
+        if (!list || !list.length || !this.current || this.current.id !== id) return;
+        try { navigator.mediaSession.metadata = meta(list); } catch {}
+      }).catch(() => {});
+    }
   }
   updatePosition() {
     const ms = navigator.mediaSession; const a = this.audio;

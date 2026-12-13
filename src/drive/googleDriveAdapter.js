@@ -117,6 +117,23 @@ export class GoogleDriveAdapter extends EventTarget {
     const res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', {}, { signal, retries: 3 });
     return res.blob();
   }
+  // Bytes start..end (inclusive) of a file, via an HTTP Range request. Resolves to fewer bytes near the end of the file.
+  async fetchRange(fileId, start, end, signal) {
+    let res;
+    try { res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', { headers: { Range: 'bytes=' + start + '-' + end } }, { signal, retries: 2 }); }
+    catch (e) { if (e && e.name === 'DriveError' && e.status === 416) return new Uint8Array(0); throw e; }
+    if (res.status === 206 || !res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
+    // The server ignored Range (200 with the whole file): read only what we need, then stop the download.
+    const rd = res.body.getReader(); const out = new Uint8Array(end - start + 1); let pos = 0, n = 0;
+    while (n < out.length) {
+      const { done, value } = await rd.read(); if (done) break;
+      const from = Math.max(0, start - pos);
+      if (from < value.length) { const chunk = value.subarray(from, from + out.length - n); out.set(chunk, n); n += chunk.length; }
+      pos += value.length;
+    }
+    try { await rd.cancel(); } catch {}
+    return out.subarray(0, n);
+  }
   async listMp3Files() {
     if (!this.mp3FolderId) {
       const f = await this.listAll("'" + q(this.folderId) + "' in parents and name = 'MP3s' and mimeType = 'application/vnd.google-apps.folder' and trashed = false", 'id,name');

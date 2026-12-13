@@ -6,10 +6,10 @@ export function setDbName(name) { dbName = name; dbp = null; }
 
 export function openDb() {
   if (!dbp) dbp = new Promise((res, rej) => {
-    const r = indexedDB.open(dbName, 1);
+    const r = indexedDB.open(dbName, 2);
     r.onupgradeneeded = () => {
       const db = r.result;
-      for (const s of ['meta', 'audioBlobs', 'lruCache']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
+      for (const s of ['meta', 'audioBlobs', 'lruCache', 'artMap', 'artThumb', 'artFull']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -98,3 +98,19 @@ export async function storageEstimate() {
 }
 export async function isPersisted() { try { return !!(await navigator.storage?.persisted?.()); } catch { return false; } }
 export async function requestPersist() { try { return !!(await navigator.storage?.persist?.()); } catch { return false; } }
+
+// ---------- cover art (small; separate from audio so it never counts against the offline-songs budget) ----------
+// artMap: key ('f:'+fileId or 'a:'+artId) -> { hash|null, size, at }   artThumb/artFull: hash -> { hash, blob }
+export const artMapAll = async () => {
+  const [keys, vals] = await Promise.all([run('artMap', 'readonly', (s) => s.getAllKeys()), run('artMap', 'readonly', (s) => s.getAll())]);
+  return (keys || []).map((k, i) => [k, vals[i]]);
+};
+export const artMapPut = (key, entry) => run('artMap', 'readwrite', (s) => s.put(entry, key));
+export const artThumbAll = () => run('artThumb', 'readonly', (s) => s.getAll());
+export const artThumbHas = async (hash) => (await run('artThumb', 'readonly', (s) => s.getKey(hash))) !== undefined;
+export const artPut = async (hash, thumb, full) => {
+  await run('artThumb', 'readwrite', (s) => s.put({ hash, blob: thumb }, hash));
+  if (full) await run('artFull', 'readwrite', (s) => s.put({ hash, blob: full }, hash));
+};
+export const artFullGet = async (hash) => { const r = await run('artFull', 'readonly', (s) => s.get(hash)); return r ? r.blob : null; };
+export async function clearArt() { for (const s of ['artMap', 'artThumb', 'artFull']) await run(s, 'readwrite', (st) => st.clear()); }

@@ -39,6 +39,35 @@ export function mockTracks() {
   });
 }
 
+// ---- demo cover art: tiny generated test images (plain gradients + shapes, no personal content) embedded as real ID3 APIC tags ----
+const COVER_HUES = [[14, 40], [200, 262], [140, 96]];
+const coverTagCache = new Map();
+function syncsafe4(n) { return [(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127]; }
+async function makeCoverPng(c) {
+  const [h1, h2] = COVER_HUES[c];
+  const cv = new OffscreenCanvas(240, 240); const g = cv.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 240, 240); grad.addColorStop(0, 'hsl(' + h1 + ' 80% 58%)'); grad.addColorStop(1, 'hsl(' + h2 + ' 70% 32%)');
+  g.fillStyle = grad; g.fillRect(0, 0, 240, 240);
+  g.fillStyle = 'rgba(255,255,255,.22)'; g.beginPath(); g.arc(150 - c * 20, 90 + c * 15, 70, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, 170 + c * 10, 240, 24);
+  return new Uint8Array(await (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer());
+}
+// An ID3 tag (v2.3 for covers 0-1, v2.4 for cover 2 so both paths run) holding a title frame and the APIC. Cached per cover.
+async function coverTag(c) {
+  if (!coverTagCache.has(c)) coverTagCache.set(c, (async () => {
+    const png = await makeCoverPng(c); const v4 = c === 2;
+    const enc = (s) => [...s].map((ch) => ch.charCodeAt(0));
+    const apicBody = [0, ...enc('image/png'), 0, 3, ...enc('Cover'), 0, ...png];
+    const titleBody = [0, ...enc('Demo')];
+    const frame = (id, body) => [...enc(id), ...(v4 ? syncsafe4(body.length) : [(body.length >>> 24) & 255, (body.length >> 16) & 255, (body.length >> 8) & 255, body.length & 255]), 0, 0, ...body];
+    const frames = [...frame('TIT2', titleBody), ...frame('APIC', apicBody), ...new Array(512).fill(0)];
+    return new Uint8Array([...enc('ID3'), v4 ? 4 : 3, 0, 0, ...syncsafe4(frames.length), ...frames]);
+  })());
+  return coverTagCache.get(c);
+}
+// demo-001..: covers 0,1,2 repeat across tracks; every fourth track has none (so the fallback tile is exercised)
+export const demoCoverIndex = (fileId) => { const n = (parseInt(String(fileId).replace(/\D/g, ''), 10) || 1) - 1; return n % 4 === 3 ? -1 : n % 4; };
+
 const STATE_KEY = 'dmp-mock-drive:player-state';
 const EXTRA_KEY = 'dmp-mock-drive:library-extra';
 
@@ -73,6 +102,16 @@ export class MockDriveAdapter extends EventTarget {
       this.cache.set(fileId, makeToneWav({ seconds: 1.5, freq: 330 + (n % 12) * 22 }));
     }
     return this.cache.get(fileId);
+  }
+  // Range read of the demo "file" (an ID3 tag with the cover, or no tag at all for tracks without art)
+  async fetchRange(fileId, start, end) {
+    await abortableSleep(this.latency);
+    this.rangeCalls = (this.rangeCalls || 0) + 1;
+    if (this.real) return new Uint8Array(0);
+    const c = demoCoverIndex(fileId);
+    const bytes = c < 0 ? makeToneWav({ seconds: 0.01 }) : await coverTag(c);
+    if (bytes instanceof Blob) return new Uint8Array(await bytes.arrayBuffer()).slice(start, end + 1);
+    return bytes.slice(start, end + 1);
   }
   async listMp3Files() {
     await abortableSleep(this.latency);

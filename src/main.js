@@ -7,6 +7,7 @@ import { GoogleDriveAdapter } from './drive/googleDriveAdapter.js';
 import { SyncManager } from './sync/syncManager.js';
 import { DownloadManager } from './offline/downloadManager.js';
 import { PlayerEngine } from './audio/playerEngine.js';
+import { art } from './art/artManager.js';
 import { filterTracks, sortTracks, defaultFilters } from './library/query.js';
 import { icon } from './ui/icons.js';
 import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
@@ -21,6 +22,7 @@ idb.setDbName(DEMO_MODE === 'real' ? 'dmp-real' : DEMO ? 'dmp-demo' : 'dmp');
 const setupImported = consumeSetupHash();
 const adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
 const sync = new SyncManager({ adapter, store });
+art.attach({ adapter, getTrack: (id) => store.byId.get(id), concurrency: 3 });
 const downloads = new DownloadManager({ adapter, store, concurrency: 3 });
 
 const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Offline & Sync', 'sync']];
@@ -40,6 +42,7 @@ async function resolveBlob(track, signal) {
   const cached = await idb.getCached(track.fileId);
   if (cached) return cached;
   const blob = await adapter.fetchAudio(track.fileId, signal);
+  art.request(track, { high: true, blob }).catch(() => {}); // the whole file is already here: read its cover for free
   idb.putLru(track.fileId, blob).then(() => idb.lruInfo()).then((i) => { store.lruIds = new Set(i.ids); }).catch(() => {});
   return blob;
 }
@@ -185,11 +188,12 @@ async function boot() {
   store.indexMeta = indexMeta || null;
   store.offline = new Set(pinned || []);
   store.setIndex(index || { tracks: [] }, extra || []);
+  await Promise.race([art.init(), new Promise((r) => setTimeout(r, 1500))]); // cached covers are in memory before the first row renders
   await sync.init();
 
   ctx.engine = new PlayerEngine({
     getTrack: (id) => store.byId.get(id),
-    resolveBlob, isCached: (id) => idb.hasCached(id), artworkUrl,
+    resolveBlob, isCached: (id) => idb.hasCached(id), artworkUrl, getArtwork: (t) => art.mediaArtwork(t),
     onPlay: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'play', listenSec: listened })),
     onSkip: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'skip', listenSec: listened })),
     onListen: (id, sec) => store.mutate((s) => C.addListen(s, id, store.deviceId, sec), { sync: false }),
@@ -207,12 +211,14 @@ async function boot() {
   sync.addEventListener('status', () => ctx.view && ctx.view.onSync && ctx.view.onSync());
   downloads.addEventListener('progress', () => ctx.view && ctx.view.onDownloads && ctx.view.onDownloads());
   adapter.addEventListener('authrequired', renderBanner);
-  adapter.addEventListener('authchange', renderBanner);
+  adapter.addEventListener('authchange', () => { renderBanner(); if (adapter.hasValidToken()) art.rescan(); });
+  art.observe();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') store.flush(); });
 
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
   adapter.preload();
   if (adapter.hasValidToken()) sync.fullSync().catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
+  ctx.art = art;
   if (DEMO) window.__dmp = ctx; // debugging + tests: demo mode only, never with a real Drive library
   document.documentElement.dataset.ready = '1';
 }

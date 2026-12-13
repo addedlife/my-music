@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { escapeHtml, stripNikud } from '../utils/normalize.js';
+import { art } from '../art/artManager.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -18,8 +19,14 @@ export function artGlyph(track) {
   const ch = [...t.replace(/^[^\p{L}\p{N}]+/u, '')][0] || '♪';
   return escapeHtml(ch.toUpperCase());
 }
+// Real cover art when we already have it in memory (no flash on re-render); otherwise the generated tile.
+// The art manager fills in the picture later for any .art[data-fid] it sees (see src/art/artManager.js).
 export function artHtml(track, cls = '', playingBars = false) {
-  return '<div class="art ' + cls + '" style="' + artStyle(track) + '"><span class="glyph" dir="auto">' + artGlyph(track) + '</span>' + (playingBars ? '<span class="eq"><i></i><i></i><i></i></span>' : '') + '</div>';
+  const big = /(^|\s)xl(\s|$)/.test(cls);
+  const url = track && track.fileId ? art.urlFor(track, big ? 'full' : 'thumb') : null;
+  return '<div class="art ' + cls + (url ? ' has-img' : '') + '" style="' + artStyle(track) + '"' + (track && track.fileId ? ' data-fid="' + escapeHtml(track.fileId) + '"' : '') + '>' +
+    (url ? '<img class="art-img" src="' + url + '" alt="" draggable="false">' : '') +
+    '<span class="glyph" dir="auto">' + artGlyph(track) + '</span>' + (playingBars ? '<span class="eq"><i></i><i></i><i></i></span>' : '') + '</div>';
 }
 
 // ---------- stars ----------

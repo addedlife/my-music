@@ -239,7 +239,9 @@ test('metrics and CSV export', async ({ page }) => {
   await expect(page.getByTestId('stat-total-plays')).toContainText('1');
   await expect(page.getByTestId('stat-rated')).toContainText('avg 5.0');
   await expect(page.getByTestId('top-list')).toContainText('Homeward');
-  await expect(page.getByTestId('recent-list')).toContainText('Played');
+  await expect(page.getByTestId('recent-list')).toContainText('Homeward');
+  await expect(page.getByText('By Model')).toHaveCount(0);
+  await expect(page.getByText('By Archive')).toHaveCount(0);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-csv').click()]);
   expect(dl.suggestedFilename()).toMatch(/^listening-metrics-.*\.csv$/);
   const csv = readFileSync(await dl.path(), 'utf8');
@@ -410,4 +412,140 @@ test('@phone core flow on a phone: rate, like from menu, now playing, tabs', asy
   await expect(page.getByTestId('np-speed')).toContainText('1.25×');
   await page.getByTestId('sheet-close').click();
   for (const t of ['playlists', 'metrics', 'offline', 'library']) { await page.getByTestId('tab-' + t).click(); await expect(page.getByTestId('view-' + t)).toBeVisible(); }
+});
+
+// ---------- cover art (demo tracks carry generated test covers inside real ID3 tags; every 4th track has none) ----------
+const hasArt = (n) => (n - 1) % 4 !== 3;
+const rowArt = (page) => page.evaluate(() => [...document.querySelectorAll('.row')].map((r) => { const a = r.querySelector('.art'); const i = a && a.querySelector('img.art-img'); const b = a && a.getBoundingClientRect(); return { id: r.dataset.id, img: !!(i && i.complete && i.naturalWidth > 0), cls: a.classList.contains('has-img'), glyph: getComputedStyle(a.querySelector('.glyph')).opacity, w: Math.round(b.width), h: Math.round(b.height), vis: b.bottom > 0 && b.top < window.innerHeight }; }));
+const artSettled = (page) => expect.poll(async () => { const rs = (await rowArt(page)).filter((r) => r.vis); return rs.length >= 5 && rs.filter((r) => r.img).length >= 3 && rs.every((r) => r.img === hasArt(Number(r.id.replace('demo-', '')))); }, { timeout: 10000 }).toBe(true);
+
+test('cover art shows in list rows (lazy, deduped) and keeps the tile where a song has none', async ({ page }) => {
+  await boot(page);
+  await artSettled(page);
+  const rowsArt = (await rowArt(page)).filter((r) => r.vis);
+  for (const r of rowsArt) {
+    const n = Number(r.id.replace('demo-', ''));
+    if (hasArt(n)) { expect(r.cls, r.id).toBe(true); expect(r.glyph).toBe('0'); } else { expect(r.img, r.id).toBe(false); expect(r.cls).toBe(false); expect(r.glyph).toBe('1'); }
+    expect([r.w, r.h]).toEqual([46, 46]); // no layout shift: the tile and the picture are the same box
+  }
+  // identical images are stored once (3 distinct demo covers), and each track maps to one of them
+  const idb = await page.evaluate(() => new Promise((res) => { const o = indexedDB.open('dmp-demo'); o.onsuccess = () => { const db = o.result; const g = (s) => new Promise((r2) => { const q = db.transaction(s).objectStore(s).count(); q.onsuccess = () => r2(q.result); }); Promise.all([g('artThumb'), g('artFull'), g('artMap')]).then(res); }; }));
+  expect(idb[0]).toBe(3); expect(idb[1]).toBe(3); expect(idb[2]).toBeGreaterThanOrEqual(5);
+  expect(await page.evaluate(() => window.__dmp.art.stats.remote)).toBeLessThan(30); // lazy: nothing beyond what scrolled into view
+});
+
+test('cover art in mini player, Now Playing and MediaSession (fallback to the app icon when none)', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => window.__dmp.engine.playList(['demo-002'], 0, { shuffle: false }));
+  await expect(page.locator('#mini .art.has-img img')).toBeVisible();
+  await page.getByTestId('mini-open').click();
+  const big = page.locator('.np-art-wrap .art.xl');
+  await expect(big.locator('img.art-img')).toBeVisible();
+  await expect(big).toHaveClass(/has-img/);
+  expect(await big.locator('img').evaluate((i) => i.complete && i.naturalWidth > 0)).toBe(true);
+  const eq = await page.evaluate(() => !!document.querySelector('#mini .art .eq'));
+  expect(eq).toBe(true); // playing bars still overlay the picture
+  await expect.poll(() => page.evaluate(() => (navigator.mediaSession.metadata.artwork || []).map((a) => a.sizes + ' ' + a.src.slice(0, 15)).join('|')), { timeout: 10000 }).toBe('192x192 data:image/jpeg|512x512 data:image/jpeg');
+  const dims = await page.evaluate(async () => { const out = []; for (const a of navigator.mediaSession.metadata.artwork) { const i = new Image(); i.src = a.src; await i.decode(); out.push(i.naturalWidth + 'x' + i.naturalHeight); } return out; });
+  expect(dims).toEqual(['192x192', '512x512']);
+  // a song without art: the app icon, and the generated tile in the player
+  await page.getByTestId('sheet-close').click();
+  await page.evaluate(() => window.__dmp.engine.playList(['demo-004'], 0, { shuffle: false }));
+  await expect(page.getByTestId('mini-title')).toHaveText(/./);
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => navigator.mediaSession.metadata.artwork.map((a) => a.src.split('/').pop()))).toEqual(['icon-192.png', 'icon-512.png']);
+  expect(await page.evaluate(() => !!document.querySelector('#mini .art img'))).toBe(false);
+});
+
+test('cover art is remembered across reloads (no new range reads) and reads covers from a cached blob', async ({ page }) => {
+  await boot(page);
+  await artSettled(page);
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(page.getByTestId('track-row').first()).toBeVisible();
+  // pictures are in the very first render: no flash of tiles, no network
+  expect((await rowArt(page)).filter((r) => r.vis && r.img).length).toBeGreaterThanOrEqual(3);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__dmp.adapter.rangeCalls || 0)).toBe(0);
+  // extraction from a downloaded copy: same parser on a Blob (v2.3 and v2.4 tags)
+  const res = await page.evaluate(async () => {
+    const c = window.__dmp; const out = [];
+    for (const id of ['demo-001', 'demo-003']) { const b = new Blob([await c.adapter.fetchRange(id, 0, 99999)]); const x = await c.art.extractFromBlob(b); out.push([x.mime, x.bytes > 100, x.hash === c.art.hashFor(c.store.byId.get(id)) || c.art.hashFor(c.store.byId.get(id)) === null]); }
+    return out;
+  });
+  expect(res).toEqual([['image/png', true, true], ['image/png', true, true]]);
+});
+
+test('@phone cover art keeps the 46px tiles and the mini player layout on a phone', async ({ page }) => {
+  await boot(page);
+  await artSettled(page);
+  for (const r of await rowArt(page)) expect([r.w, r.h]).toEqual([46, 46]);
+  await page.evaluate(() => window.__dmp.engine.playList(['demo-001'], 0, { shuffle: false }));
+  await expect(page.locator('#mini .art.has-img img')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+// ---------- new Metrics screen ----------
+async function seedListening(page) {
+  await page.evaluate(() => {
+    const c = window.__dmp; const now = Date.now(); const D = 86400000;
+    const st = { schema: 1, tracks: {}, playlists: {}, recentHistory: [], updatedAt: now };
+    const ids = c.store.tracks.map((t) => t.fileId);
+    const ev = (id, type, ago, sec) => { const d = st.tracks[id] = st.tracks[id] || { byDevice: { d1: { plays: 0, skips: 0, listenSec: 0, lastPlayed: 0 } }, rating: 0, ratingUpdatedAt: 0, liked: false, likedUpdatedAt: 0, notes: '', notesUpdatedAt: 0 }; const x = d.byDevice.d1; if (type === 'play') { x.plays++; x.lastPlayed = Math.max(x.lastPlayed, now - ago); } else x.skips++; x.listenSec += sec; st.recentHistory.push({ id: id + ':' + ago + ':' + type, trackId: id, deviceId: 'd1', type, at: now - ago, listenSec: sec }); };
+    for (let i = 0; i < 4; i++) ev(ids[0], 'play', (i + 1) * 3600000, 180);       // 4 plays this week
+    for (let i = 0; i < 2; i++) ev(ids[1], 'play', (8 + i) * D, 200);            // 2 plays last week
+    for (let i = 0; i < 3; i++) ev(ids[2], 'skip', (i + 1) * 7200000, 15);       // 3 skips, never played
+    ev(ids[3], 'play', 2 * D, 240); ev(ids[3], 'skip', 3 * D, 20);
+    st.tracks[ids[0]].rating = 5; st.tracks[ids[1]].rating = 4;
+    st.recentHistory.sort((a, b) => b.at - a.at);
+    c.store.replaceState(st); c.rerender();
+  });
+}
+
+test('metrics: useful listening insights replace By model / By archive; rows are tappable', async ({ page }) => {
+  await boot(page);
+  await seedListening(page);
+  await page.getByTestId('tab-metrics').click();
+  for (const k of ['time', 'rising', 'played', 'skipped', 'never', 'ratings', 'recent']) await expect(page.getByTestId('m-' + k)).toBeVisible();
+  await expect(page.getByText('By Model')).toHaveCount(0);
+  await expect(page.getByText('By Archive')).toHaveCount(0);
+  await expect(page.getByTestId('week-time')).toHaveText('17m');   // 4x180 + 3x15 + 240 + 20 = 1025s
+  await expect(page.getByTestId('week-delta')).toContainText('↑ 156% vs last week'); // last week: 2x200s
+  await expect(page.getByTestId('month-time')).toHaveText('24m');
+  await expect(page.locator('[data-testid=spark] i')).toHaveCount(14);
+  const titles = await page.evaluate(() => window.__dmp.store.tracks.slice(0, 4).map((t) => t.title));
+  await expect(page.locator('[data-testid=m-rising] .m-row').first()).toContainText(titles[0]);
+  await expect(page.locator('[data-testid=m-rising] .m-row').first()).toContainText('4 plays');
+  await expect(page.locator('[data-testid=top-list] .m-row').first()).toContainText(titles[0]);
+  await expect(page.locator('[data-testid=m-skipped] .m-row').first()).toContainText(titles[2]);
+  await expect(page.locator('[data-testid=m-skipped] .m-row').first()).toContainText('3 skips · 100%');
+  await expect(page.getByTestId('never-count')).toHaveText('27');
+  await expect(page.getByTestId('chip-toprated')).toContainText('2');
+  await expect(page.getByTestId('chip-unrated')).toContainText('28');
+  await expect(page.locator('[data-testid=recent-list] .m-row').first()).toContainText(titles[0]);
+  // tap a song row: it plays
+  await page.locator('[data-testid=top-list] .m-row').nth(1).click();
+  await expect(page.getByTestId('mini-title')).toHaveText(titles[1]);
+  // "See all" opens the full list; tapping a song plays it and closes the list
+  await page.getByTestId('all-never').click();
+  const all = page.getByTestId('metric-list');
+  await expect(all.locator('.m-row')).toHaveCount(27);
+  await all.locator('.m-row').nth(2).click();
+  await expect(all).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__dmp.engine.queue.length)).toBe(27);
+  // Shuffle the unplayed ones
+  await page.getByTestId('play-never').click();
+  const q = await page.evaluate(() => { const e = window.__dmp.engine; return e.queue.slice(); });
+  expect(q).toHaveLength(27);
+  expect(q).not.toContain(await page.evaluate(() => window.__dmp.store.tracks[0].fileId));
+});
+
+test('@phone metrics screen fits a phone: no sideways overflow, tappable rows are at least 40px tall', async ({ page }) => {
+  await boot(page);
+  await seedListening(page);
+  await page.getByTestId('tab-metrics').click();
+  await expect(page.getByTestId('m-time')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const small = await page.evaluate(() => [...document.querySelectorAll('[data-testid=view-metrics] .m-row, [data-testid=view-metrics] .see-all, [data-testid=view-metrics] .chip, [data-testid=play-never]')].filter((e) => e.getBoundingClientRect().height < 38).length);
+  expect(small).toBe(0);
 });

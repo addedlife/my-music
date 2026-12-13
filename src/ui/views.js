@@ -1,9 +1,10 @@
 import { icon } from './icons.js';
-import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
+import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, modal, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
 import { VirtualList, trackRowHtml, bindRowActions } from './trackList.js';
 import { escapeHtml, formatLongDuration, formatDuration, shortModel } from '../utils/normalize.js';
 import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, SMART_VIEWS, smartViewTracks, styleKeywords } from '../library/query.js';
 import { livePlaylists, getTrackStats } from '../state/crdt.js';
+import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
 
 // ---------------- shared track list view ----------------
@@ -155,24 +156,18 @@ function playlistDetail(ctx, root, det) {
 // ---------------- Metrics ----------------
 export function computeMetrics(ctx) {
   const { tracks, state, offline } = ctx.store;
-  let plays = 0, listen = 0, rated = 0, ratingSum = 0, liked = 0, skips = 0;
+  const L = listeningMetrics({ tracks, state });
+  let listen = 0, rated = 0, ratingSum = 0, liked = 0;
   const hist = [0, 0, 0, 0, 0];
-  const per = [];
-  const byModel = new Map(), byArchive = new Map(), byStyle = new Map();
-  const bump = (m, k, p) => { const o = m.get(k) || { songs: 0, plays: 0 }; o.songs++; o.plays += p; m.set(k, o); };
-  for (const t of tracks) {
-    const s = getTrackStats(state.tracks[t.fileId]);
-    plays += s.plays; listen += s.listenSec; skips += s.skips;
+  const byStyle = new Map();
+  for (const { t, s } of L.per) {
+    listen += s.listenSec;
     if (s.rating) { rated++; ratingSum += s.rating; hist[s.rating - 1]++; }
     if (s.liked) liked++;
-    per.push({ t, s });
-    bump(byModel, shortModel(t.model) || 'Unknown', s.plays);
-    bump(byArchive, t.archive || 'Unknown', s.plays);
-    for (const k of styleKeywords(t.style)) bump(byStyle, k, s.plays);
+    for (const k of styleKeywords(t.style)) { const o = byStyle.get(k) || { songs: 0, plays: 0 }; o.songs++; o.plays += s.plays; byStyle.set(k, o); }
   }
-  const top = per.filter((x) => x.s.plays > 0).sort((a, b) => b.s.plays - a.s.plays || b.s.listenSec - a.s.listenSec).slice(0, 10);
-  const sortMap = (m) => [...m.entries()].sort((a, b) => b[1].songs - a[1].songs || b[1].plays - a[1].plays);
-  return { plays, listen, rated, avg: rated ? ratingSum / rated : 0, liked, skips, offline: offline.size, total: tracks.length, hist, top, per, byModel: sortMap(byModel), byArchive: sortMap(byArchive).sort((a, b) => String(b[0]).localeCompare(String(a[0]))), byStyle: sortMap(byStyle).slice(0, 8) };
+  const styles = [...byStyle.entries()].sort((a, b) => b[1].songs - a[1].songs || b[1].plays - a[1].plays).slice(0, 8);
+  return { ...L, listen, rated, avg: rated ? ratingSum / rated : 0, liked, offline: offline.size, total: tracks.length, hist, top: L.played.slice(0, 10), byStyle: styles };
 }
 
 export function metricsCsv(ctx) {
@@ -183,27 +178,66 @@ export function metricsCsv(ctx) {
   return '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
 }
 
+function metricRowHtml(key, it, i) { return '<li><button class="m-row" data-list="' + key + '" data-i="' + i + '" data-testid="m-row"><span class="top-n">' + (i + 1) + '</span>' + artHtml(it.t, 'xs') + '<span class="top-t" dir="auto">' + escapeHtml(it.t.title) + '</span>' + (it.v ? '<span class="top-v">' + escapeHtml(it.v) + '</span>' : '') + '</button></li>'; }
+const li = metricRowHtml;
+const fmtMin = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm' : m + 'm'; };
+
 export function metricsView(ctx, root) {
+  let lists = {};
   const render = () => {
     const m = computeMetrics(ctx);
     const maxH = Math.max(1, ...m.hist);
-    const bars = (list, key) => { const mx = Math.max(1, ...list.map(([, o]) => o.songs)); return list.map(([k, o]) => '<div class="bk"><span class="bk-l" dir="auto">' + escapeHtml(k) + '</span><span class="bk-bar"><i style="width:' + (o.songs / mx * 100).toFixed(1) + '%"></i></span><span class="bk-v">' + o.songs + '<small> · ' + o.plays + ' plays</small></span></div>').join('') || '<p class="muted">No data yet.</p>'; };
-    const hist = (ctx.store.state.recentHistory || []).slice(0, 25);
+    const bars = (list) => { const mx = Math.max(1, ...list.map(([, o]) => o.songs)); return list.map(([k, o]) => '<div class="bk"><span class="bk-l" dir="auto">' + escapeHtml(k) + '</span><span class="bk-bar"><i style="width:' + (o.songs / mx * 100).toFixed(1) + '%"></i></span><span class="bk-v">' + o.songs + '<small> · ' + o.plays + ' plays</small></span></div>').join('') || '<p class="muted">No data yet.</p>'; };
+    const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    lists = {
+      rising: { title: 'Rising this week', items: m.rising.map((x) => ({ t: x.t, v: plural(x.n, 'play') })), empty: 'Songs you play a lot this week show up here.' },
+      played: { title: 'Most played', items: m.played.map((x) => ({ t: x.t, v: String(x.s.plays) })), empty: 'Play some songs to see your top list.' },
+      skipped: { title: 'Most skipped', items: m.skipped.map((x) => ({ t: x.t, v: plural(x.s.skips, 'skip') + ' · ' + Math.round(x.rate * 100) + '%' })), empty: 'No skips yet.' },
+      never: { title: 'Never played', items: m.neverPlayed.map((x) => ({ t: x.t, v: '' })), empty: 'You have played every song.' },
+      toprated: { title: 'Top rated (4–5★)', items: m.topRated.map((x) => ({ t: x.t, v: x.s.rating + '★' })), empty: 'Rate songs 4 or 5 stars to collect them here.' },
+      unrated: { title: 'Not rated yet', items: m.unrated.map((x) => ({ t: x.t, v: '' })), empty: 'Every song has a rating.' },
+      recent: { title: 'Recently played', items: m.recent.map((x) => ({ t: x.t, v: timeAgo(x.at) })), empty: 'Nothing yet.' },
+    };
+    const panel = (key, { limit = 5, testid = '', head = '', extra = '' } = {}) => {
+      const L = lists[key];
+      return '<section class="panel" data-testid="m-' + key + '"><div class="sec-row"><h2 class="sec-h">' + L.title + '</h2>' + (L.items.length > limit ? '<button class="see-all" data-all="' + key + '" data-testid="all-' + key + '">See all ' + L.items.length + '</button>' : '') + '</div>' + head +
+        (L.items.length ? '<ol class="top"' + (testid ? ' data-testid="' + testid + '"' : '') + '>' + L.items.slice(0, limit).map((it, i) => li(key, it, i)).join('') + '</ol>' : '<p class="muted">' + L.empty + '</p>') + extra + '</section>';
+    };
+    const mx = Math.max(1, ...m.days.map((d) => d.sec));
+    const delta = m.week.delta == null ? (m.week.sec ? 'first week of data' : 'nothing yet') : (m.week.delta >= 0 ? '↑ ' : '↓ ') + Math.round(Math.abs(m.week.delta) * 100) + '% vs last week';
+    const time = '<section class="panel time" data-testid="m-time"><h2 class="sec-h">Listening time</h2><div class="time-row">' +
+      '<div><div class="big" data-testid="week-time">' + fmtMin(m.week.sec) + '</div><div class="muted small">This week · <span data-testid="week-delta">' + delta + '</span></div></div>' +
+      '<div><div class="big" data-testid="month-time">' + fmtMin(m.month.sec) + '</div><div class="muted small">' + (m.month.truncated ? 'Since ' + new Date(m.month.since).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'Last 30 days') + ' · ' + plural(m.month.plays, 'play') + '</div></div></div>' +
+      '<div class="spark" role="img" aria-label="Minutes listened each day for the last 14 days" data-testid="spark">' + m.days.map((d, i) => '<i class="' + (d.sec ? '' : 'z') + (i === 13 ? ' today' : '') + '" style="height:' + (d.sec ? Math.max(8, d.sec / mx * 100).toFixed(0) : 6) + '%" title="' + fmtMin(d.sec) + '"></i>').join('') + '</div>' +
+      '<div class="spark-l muted"><span>14 days ago</span><span>Today</span></div></section>';
+    const never = lists.never.items.length;
+    const neverHead = never ? '<div class="never"><span><b data-testid="never-count">' + never + '</b> of ' + m.total + ' songs still unplayed</span><button class="btn primary sm" data-play-never data-testid="play-never">' + icon('shuffle', 16) + 'Shuffle them</button></div>' : '';
+    const skipHead = m.skipped.length ? '<p class="muted small" data-testid="skip-rate">Overall you skip ' + Math.round(m.skipRate * 100) + '% of what you start.</p>' : '';
+    const ratings = '<section class="panel" data-testid="m-ratings"><h2 class="sec-h">Ratings</h2><div class="hist" data-testid="rating-hist">' + [5, 4, 3, 2, 1].map((n) => '<div class="h-row"><span class="h-l">' + n + '★</span><span class="h-bar"><i style="width:' + (m.hist[n - 1] / maxH * 100).toFixed(1) + '%"></i></span><span class="h-v">' + m.hist[n - 1] + '</span></div>').join('') + '</div>' +
+      '<div class="chips"><button class="chip" data-all="toprated" data-testid="chip-toprated">Top rated <b>' + m.topRated.length + '</b></button><button class="chip" data-all="unrated" data-testid="chip-unrated">Not rated <b>' + m.unrated.length + '</b></button></div></section>';
     root.innerHTML = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Metrics</h1><button class="btn tonal sm" data-testid="export-csv">' + icon('download', 16) + 'Export CSV</button></div></header>' +
       '<div class="stat-grid">' +
       stat('Total plays', m.plays, 'total-plays') + stat('Listening time', formatLongDuration(m.listen), 'listen-time') + stat('Rated', m.rated + '<small> · avg ' + (m.avg ? m.avg.toFixed(1) : '–') + '★</small>', 'rated') + stat('Liked', m.liked, 'liked') + stat('Offline', m.offline + '<small> / ' + m.total + '</small>', 'offline') + '</div>' +
+      time +
       '<div class="m-grid">' +
-      '<section class="panel"><h2 class="sec-h">Ratings</h2><div class="hist" data-testid="rating-hist">' + [5, 4, 3, 2, 1].map((n) => '<div class="h-row"><span class="h-l">' + n + '★</span><span class="h-bar"><i style="width:' + (m.hist[n - 1] / maxH * 100).toFixed(1) + '%"></i></span><span class="h-v">' + m.hist[n - 1] + '</span></div>').join('') + '</div></section>' +
-      '<section class="panel"><h2 class="sec-h">Top 10 Most Played</h2>' + (m.top.length ? '<ol class="top" data-testid="top-list">' + m.top.map(({ t, s }, i) => '<li><span class="top-n">' + (i + 1) + '</span>' + artHtml(t, 'xs') + '<span class="top-t" dir="auto">' + escapeHtml(t.title) + '</span><span class="top-v">' + s.plays + '</span></li>').join('') + '</ol>' : '<p class="muted">Play some songs to see your top list.</p>') + '</section>' +
-      '<section class="panel"><h2 class="sec-h">By Model</h2>' + bars(m.byModel) + '</section>' +
-      '<section class="panel"><h2 class="sec-h">By Archive</h2>' + bars(m.byArchive) + '</section>' +
+      panel('rising') + panel('played', { testid: 'top-list' }) + panel('skipped', { head: skipHead }) + panel('never', { head: neverHead, limit: 4 }) + ratings + panel('recent', { testid: 'recent-list', limit: 6 }) +
       '<section class="panel"><h2 class="sec-h">Top Styles</h2>' + bars(m.byStyle) + '</section>' +
-      '<section class="panel"><h2 class="sec-h">Recent Listening</h2>' + (hist.length ? '<ul class="recent" data-testid="recent-list">' + hist.map((ev) => { const t = ctx.store.byId.get(ev.trackId); return '<li><span class="ev ' + ev.type + '">' + (ev.type === 'play' ? 'Played' : 'Skipped') + '</span><span class="top-t" dir="auto">' + escapeHtml(t ? t.title : 'Removed song') + '</span><span class="muted">' + timeAgo(ev.at) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">Nothing yet.</p>') + '</section>' +
       '</div></div>';
   };
   render();
+  const playFrom = (key, i, shuffle = false) => { const ids = lists[key].items.map((x) => x.t.fileId); if (ids.length) ctx.engine.playList(ids, i, { shuffle }); };
   root.onclick = (e) => {
-    if (e.target.closest('[data-testid="export-csv"]')) { downloadBlob('listening-metrics-' + new Date().toISOString().slice(0, 10) + '.csv', new Blob([metricsCsv(ctx)], { type: 'text/csv;charset=utf-8' })); toast('Metrics CSV exported'); }
+    if (e.target.closest('[data-testid="export-csv"]')) { downloadBlob('listening-metrics-' + new Date().toISOString().slice(0, 10) + '.csv', new Blob([metricsCsv(ctx)], { type: 'text/csv;charset=utf-8' })); toast('Metrics CSV exported'); return; }
+    if (e.target.closest('[data-play-never]')) { playFrom('never', 0, true); toast('Shuffling unplayed songs'); return; }
+    const row = e.target.closest('.m-row'); if (row) { playFrom(row.dataset.list, Number(row.dataset.i)); return; }
+    const all = e.target.closest('[data-all]');
+    if (all) {
+      const key = all.dataset.all; const L = lists[key]; if (!L) return;
+      const shown = L.items.slice(0, 500);
+      modal({ title: L.title + ' · ' + L.items.length, wide: true, testid: 'metric-list', body: '<ol class="top m-all">' + shown.map((it, i) => li(key, it, i)).join('') + '</ol>', onMount: (wrap, close) => {
+        wrap.querySelector('.modal-body').addEventListener('click', (ev) => { const r = ev.target.closest('.m-row'); if (r) { playFrom(r.dataset.list, Number(r.dataset.i)); close(null); } });
+      } });
+    }
   };
   return { onState: render, onLibrary: render, onOffline: render };
 }
