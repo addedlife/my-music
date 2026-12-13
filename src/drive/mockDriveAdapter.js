@@ -136,6 +136,23 @@ export class MockDriveAdapter extends EventTarget {
     this.index = JSON.parse(JSON.stringify(obj)); this.indexWrites++; this.version++;
     return { id, md5Checksum: 'mock-v' + this.version, modifiedTime: '2026-01-01T00:00:00.000Z' };
   }
+  // demo Drive thumbnails: fileId -> { hash, mimeType, bytes, writes }
+  async listThumbState() {
+    await abortableSleep(this.latency);
+    if (!this.thumbs) this.thumbs = new Map();
+    return this.index.tracks.map((t) => { const th = this.thumbs.get(t.fileId); return { id: t.fileId, name: t.filename, appProperties: th ? { mmThumb: th.hash } : {} }; });
+  }
+  async setThumbnail(fileId, { image, mimeType, hash }) {
+    await abortableSleep(this.latency);
+    if (!this.thumbs) this.thumbs = new Map();
+    if (!this.editAccess) throw new EditAccessError();
+    if (this.thumbFailNext > 0) { this.thumbFailNext--; const e = new Error('Rate limit (demo)'); e.status = 429; throw e; }
+    const prev = this.thumbs.get(fileId);
+    this.thumbs.set(fileId, { hash, mimeType, image, writes: (prev ? prev.writes : 0) + 1 });
+    this.thumbWrites = (this.thumbWrites || 0) + 1;
+    return { id: fileId, appProperties: { mmThumb: hash } };
+  }
+
   async downloadJson() {
     await abortableSleep(this.latency);
     if (this.real) { const r = await fetch('./__real__/index.json'); if (!r.ok) throw new Error('fixture index missing'); this.index = await r.json(); }

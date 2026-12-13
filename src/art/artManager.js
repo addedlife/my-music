@@ -160,6 +160,27 @@ export class ArtManager extends EventTarget {
     return hash;
   }
 
+  // The cover of one song for other jobs (Drive thumbnails): uses the cache, otherwise reads the tag now,
+  // regardless of whether the row is on screen. Returns { hash, blob } or null when the song has no cover.
+  async coverOf(track) {
+    if (!track || !track.fileId) return null;
+    const key = this.keyFor(track);
+    if (!this.isValid(track)) {
+      if (this.inflight.has(key)) await this.inflight.get(key).promise.catch(() => {});
+      if (!this.isValid(track)) await this.run({ track, key, blob: null }).catch(() => {});
+    }
+    const hash = this.hashFor(track); if (!hash) return null;
+    let blob = await idb.artFullGet(hash).catch(() => null);
+    if (!blob) {
+      try {
+        const cached = await idb.getCached(track.fileId).catch(() => null);
+        const found = cached ? await extractArt(readFromBlob(cached)) : (this.adapter && this.adapter.fetchRange && this.adapter.hasValidToken() ? await extractArt((s, e) => this.adapter.fetchRange(track.fileId, s, e)) : null);
+        if (found && found.data && found.data.length) { await this.store(found); blob = new Blob([found.data.slice()], { type: found.mime }); }
+      } catch { return null; }
+    }
+    return blob ? { hash, blob } : null;
+  }
+
   async extractFromBlob(blob) {
     const found = await extractArt(readFromBlob(blob));
     return found ? { mime: found.mime, bytes: found.data.length, hash: await sha256Hex(found.data) } : null;

@@ -262,6 +262,23 @@ function editsPanel(ctx) {
   const btn = !n ? '' : st.state === 'needs-access' ? '<button class="btn primary sm" data-o="edits-allow" data-testid="edits-allow">Allow editing</button>' : st.state === 'signed-out' ? '<button class="btn primary sm" data-o="edits-signin">Sign in</button>' : st.state === 'saving' ? '' : '<button class="btn tonal sm" data-o="edits-retry" data-testid="edits-retry">Try again</button>';
   return '<section class="panel"><h2 class="sec-h">' + icon('edit', 18) + 'Song edits</h2><p data-testid="edits-status"><b>' + escapeHtml(label) + '</b><br><span class="muted small">' + escapeHtml(n && st.message ? st.message : 'Edits you make in Song Info are written into the MP3 files and library-index.json in your Drive.') + '</span></p><div class="row-btns">' + btn + '</div></section>';
 }
+function thumbsPanel(ctx) {
+  const th = ctx.thumbs; if (!th || !th.supported()) return '';
+  const s = th.snapshot(); const ad = ctx.adapter;
+  let label;
+  if (s.state === 'running') label = 'Drive thumbnails ' + s.done + '/' + s.total;
+  else if (s.state === 'done') label = 'Drive thumbnails ' + s.done + '/' + s.total + ' set';
+  else if (s.state === 'needs-access') label = 'Drive thumbnails need editing permission';
+  else if (s.state === 'signed-out') label = 'Sign in to set Drive thumbnails';
+  else if (s.state === 'offline') label = 'Drive thumbnails paused (offline)';
+  else if (s.state === 'error') label = 'Drive thumbnails ' + s.done + '/' + s.total + (s.failed ? ', ' + s.failed + ' failed' : '');
+  else label = ad.hasValidToken() && th.allowed() ? 'Drive thumbnails start on their own' : 'Drive thumbnails are not set yet';
+  const note = s.message || 'Puts each song cover on its file in Google Drive, so Drive shows it too. Only the file details change, never the song.';
+  const busy = s.state === 'running';
+  return '<section class="panel"><h2 class="sec-h">' + icon('sparkle', 18) + 'Drive thumbnails</h2><p data-testid="thumbs-status"><b>' + escapeHtml(label) + '</b><br><span class="muted small">' + escapeHtml(note) + '</span></p>' +
+    '<div class="progress' + (busy ? ' live' : '') + '" data-testid="thumbs-progress"><i style="width:' + (s.total ? Math.round(s.done / s.total * 100) : 0) + '%"></i></div>' +
+    '<div class="row-btns"><button class="btn tonal sm" data-o="thumbs-now" data-testid="thumbs-now"' + (busy ? ' disabled' : '') + '>Set Drive thumbnails now</button></div></section>';
+}
 function stat(label, value, id) { return '<div class="stat" data-testid="stat-' + id + '"><span class="stat-l">' + label + '</span><span class="stat-v">' + value + '</span></div>'; }
 
 // ---------------- Offline & Sync ----------------
@@ -280,6 +297,7 @@ export function offlineView(ctx, root) {
         (ad.kind !== 'mock' && ad.hasValidToken() ? '<button class="btn ghost sm" data-o="disconnect">Sign out</button>' : '') +
         '<button class="btn tonal sm" data-o="setup" data-testid="open-setup">' + icon('settings', 16) + 'Setup</button></div></section>' +
       editsPanel(ctx) +
+      thumbsPanel(ctx) +
       '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays & playlists sync through player-state.json in your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">' + icon('download', 18) + 'Downloads</h2><p class="muted"><b data-testid="offline-count">' + ctx.store.offline.size + '</b> of ' + ctx.store.tracks.length + ' songs saved on this device (' + fmtBytes(pinnedBytes) + ').</p>' +
         '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
@@ -299,6 +317,7 @@ export function offlineView(ctx, root) {
     else if (a === 'edits-allow') A.allowEditing();
     else if (a === 'edits-signin') A.connect();
     else if (a === 'edits-retry') ctx.edits.process();
+    else if (a === 'thumbs-now') A.setDriveThumbnails();
     else if (a === 'disconnect') { ctx.adapter.disconnect(); render(); }
     else if (a === 'setup') A.openSetup();
     else if (a === 'sync') A.syncNow();

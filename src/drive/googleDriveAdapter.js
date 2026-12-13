@@ -172,6 +172,22 @@ export class GoogleDriveAdapter extends EventTarget {
       return await this.json(UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id,md5Checksum,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj, null, 1) }, { retries: 3 });
     } catch (e) { throw this.editError(e); }
   }
+  // Thumbnail markers: appProperties of every library MP3 (one listing, no file contents).
+  async listThumbState() {
+    if (!this.mp3FolderId) await this.listMp3Files();
+    const files = await this.listAll("'" + q(this.mp3FolderId || this.folderId) + "' in parents and trashed = false and (mimeType contains 'audio/' or name contains '.mp3')", 'id,name,mimeType,appProperties');
+    return files.filter((x) => /\.mp3$/i.test(x.name) || /^audio\//.test(x.mimeType || ''));
+  }
+  // Metadata only: sets the Drive thumbnail and the marker. The file's content and id stay as they are.
+  async setThumbnail(fileId, { image, mimeType, hash }) {
+    try {
+      return await this.json(API + '/files/' + encodeURIComponent(fileId) + '?fields=id,appProperties', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contentHints: { thumbnail: { image, mimeType } }, appProperties: { mmThumb: hash } }),
+      });
+    } catch (e) { throw this.editError ? this.editError(e) : e; }
+  }
+
   async listMp3Files() {
     if (!this.mp3FolderId) {
       const f = await this.listAll("'" + q(this.folderId) + "' in parents and name = 'MP3s' and mimeType = 'application/vnd.google-apps.folder' and trashed = false", 'id,name');

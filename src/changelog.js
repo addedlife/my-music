@@ -6,6 +6,16 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.5.0',
+    notes: [
+      'Drive thumbnails. Once editing is allowed, the app puts each song cover on its file in Google Drive, so Drive shows the cover too.',
+      'Only the file details change. The song itself and its file id stay the same.',
+      'It runs quietly in the background, a few songs at a time, and picks up where it stopped.',
+      'When a cover changes on Drive, or a song edit changes it, the Drive thumbnail is updated too.',
+      'Offline and Sync shows progress, like Drive thumbnails 120/717, and has a Set Drive thumbnails now button.',
+    ],
+  },
+  {
     version: '2.4.0',
     notes: [
       'Double-tap a song title to edit it. It works on the list rows and on the big title in Now Playing, and opens the Song Info sheet.',

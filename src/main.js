@@ -15,6 +15,7 @@ import { libraryView, playlistsView, metricsView, offlineView } from './ui/views
 import { mountPlayer } from './ui/player.js';
 import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
 import { EditManager } from './edit/editManager.js';
+import { DriveThumbnails } from './drive/thumbnails.js';
 import { openEditSheet } from './ui/editSheet.js';
 import { mountBuglog } from './buglog/ui.js';
 import { computeStale, canAutoRefresh } from './offline/staleness.js';
@@ -28,13 +29,14 @@ const setupImported = consumeSetupHash();
 const adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
 const sync = new SyncManager({ adapter, store });
 art.attach({ adapter, getTrack: (id) => store.byId.get(id), getInfo: (id) => store.driveInfo.get(id), concurrency: 3 });
+const thumbs = new DriveThumbnails({ adapter, art, tracks: () => store.tracks, gapMs: DEMO ? 20 : 350 });
 const edits = new EditManager({ adapter, store, onExtraChanged: () => sync.pushExtra() });
 const downloads = new DownloadManager({ adapter, store, concurrency: 3, onBlob: (t, blob) => art.request(t, { high: false, blob }).catch(() => {}) });
 
 const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Offline & Sync', 'sync']];
 
 const ctx = {
-  store, adapter, sync, downloads, edits, engine: null, actions: {},
+  store, adapter, sync, downloads, edits, thumbs, engine: null, actions: {},
   ui: { tab: 'library', playlistDetail: null, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
   view: null,
   nav(tab, detail = null) { ctx.ui.tab = tab; ctx.ui.playlistDetail = tab === 'playlists' ? detail : null; renderView(); },
@@ -178,6 +180,13 @@ A.allowEditing = ({ quiet = false } = {}) => {
     return false;
   });
 };
+// Drive thumbnails: asks for the edit permission first when it is missing (called from a tap).
+A.setDriveThumbnails = async () => {
+  if (!thumbs.supported()) return;
+  if (!adapter.hasValidToken()) { A.connect(); return; }
+  if (!thumbs.allowed()) { const ok = await A.allowEditing({ quiet: false }); if (!ok || !thumbs.allowed()) return; }
+  thumbs.run();
+};
 A.saveEdit = async (id, changes, access) => {
   if (!Object.keys(changes).length) { toast('No changes'); return; }
   await edits.save(id, changes, { process: false });
@@ -269,7 +278,7 @@ async function boot() {
 
   store.on('library', () => { ctx.view && ctx.view.onLibrary && ctx.view.onLibrary(); recomputeStaleSoon(); });
   // Drive says some MP3s changed in place (new cover or new audio, same file id): forget their cached cover and auto-cached copy, read the new cover
-  store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); } recomputeStaleSoon(); });
+  store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); thumbs.recheck(ids); } else thumbs.schedule(3000); recomputeStaleSoon(); });
   window.addEventListener('online', () => { if (adapter.hasValidToken()) sync.fullSync().catch(() => {}); });
   let stT; store.on('state', () => { clearTimeout(stT); stT = setTimeout(() => ctx.view && ctx.view.onState && ctx.view.onState(), 30); });
   store.on('offline', () => ctx.view && ctx.view.onOffline && ctx.view.onOffline());
@@ -279,7 +288,9 @@ async function boot() {
   adapter.addEventListener('authrequired', renderBanner);
   adapter.addEventListener('authchange', () => { renderBanner(); if (adapter.hasValidToken()) art.rescan(); if (edits.pending() && adapter.hasValidToken()) setTimeout(() => edits.process(), 50); });
   window.addEventListener('online', () => { if (edits.pending()) edits.process().then(editToast); });
-  edits.addEventListener('status', () => { ctx.view && ctx.view.onSync && ctx.view.onSync(); if (ctx.engine) ctx.engine.updateMetadata(); });
+  edits.addEventListener('status', () => { ctx.view && ctx.view.onSync && ctx.view.onSync(); if (ctx.engine) ctx.engine.updateMetadata(); if (edits.savedIds && edits.savedIds.length) { thumbs.recheck(edits.savedIds.splice(0)); } });
+  thumbs.addEventListener('progress', () => ctx.view && ctx.view.onSync && ctx.view.onSync());
+  adapter.addEventListener('authchange', () => { if (adapter.hasValidToken() && thumbs.allowed()) thumbs.schedule(2000); });
   art.observe();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') store.flush();
@@ -289,7 +300,8 @@ async function boot() {
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
   adapter.preload();
   if (adapter.hasValidToken()) sync.fullSync().then(() => edits.pending() && edits.process()).catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
-  ctx.art = art;
+  ctx.art = art; ctx.thumbs = thumbs;
+  if (adapter.hasValidToken() && thumbs.allowed()) thumbs.schedule(4000);
   ctx.updates = mountUpdates();
   if (DEMO) window.__dmp = ctx; // debugging + tests: demo mode only, never with a real Drive library
   document.documentElement.dataset.ready = '1';

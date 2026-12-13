@@ -74,7 +74,8 @@ export class EditManager extends EventTarget {
             if (err && err.name === 'EditAccessError') { this.setStatus('needs-access', err.message); return 'needs-access'; }
             if (err && err.name === 'AuthRequiredError') { this.setStatus('signed-out', 'Saved on this device. Sign in to update Drive.'); return 'signed-out'; }
             if ((err && err.name === 'NotMp3Error') || (err && err.status === 404)) {
-              this.queue.shift(); await this.persist(); this.applyOverrides();
+              this.queue.shift(); await this.persist();
+          (this.savedIds = this.savedIds || []).push(e.fileId); this.applyOverrides();
               this.setStatus('error', err.status === 404 ? 'That song’s file is no longer in Drive' : 'Only MP3 files can be edited'); return 'error';
             }
             e.tries = (e.tries || 0) + 1; e.started = false; await this.persist();
