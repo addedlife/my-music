@@ -316,3 +316,33 @@ textarea.field{padding:12px;height:auto}
 .title-row{padding-right:68px}
 .stat-grid{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
 .m-grid .panel,.o-grid .panel{align-self:start}
+
+/* CodeGeek review pass */
+[hidden]{display:none!important}
+.pills{overflow:visible;align-items:center}
+.pills-q{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;padding-bottom:2px}
+.pills-q::-webkit-scrollbar{display:none}
+.pills-t{display:flex;gap:8px;flex:none}
+.ic:disabled{opacity:.28;pointer-events:none}
+.ic.danger{color:#e5484d}
+.btn.on{color:var(--acc)}
+.row.editing{background:var(--surf)}
+@media (pointer:coarse){
+ .ic{width:44px;height:44px}
+ .star{width:26px;height:44px}
+ .btn.sm{height:40px}
+ .pill{height:38px}
+ .s-clear{width:32px;height:32px;top:7px;right:7px}
+ .chip{height:40px;padding:0 14px}
+ .seg button{height:40px}
+ .menu-item{padding:12px}
+ .back{padding:10px 8px;margin-bottom:0}
+}
+@media (max-width:640px){
+ .pills-t .pl-lbl{display:none}
+ .pills-t .pill{padding:0 12px}
+ .row .ic.heart{display:none}
+ .star{width:24px}
+ .row{gap:2px;padding:0 0 0 4px}
+ .list-actions{gap:8px;flex-wrap:wrap}
+}

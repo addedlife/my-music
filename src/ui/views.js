@@ -7,7 +7,7 @@ import { livePlaylists, getTrackStats } from '../state/crdt.js';
 import * as idb from '../storage/idb.js';
 
 // ---------------- shared track list view ----------------
-function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, actionsHtml = '', emptyHtml = '' }) {
+function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '' }) {
   root.innerHTML = '<div class="scroller" data-testid="view-scroller"><header class="vhead">' +
     (back ? '<button class="back" data-testid="back">' + icon('chevronLeft', 20) + '<span>Playlists</span></button>' : '') +
     '<div class="title-row"><h1 dir="auto" data-testid="view-title">' + escapeHtml(title) + '</h1><span class="count" data-testid="count"></span></div>' + headerExtra + '</header>' +
@@ -16,8 +16,8 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
   const scroller = $('.scroller', root);
   const host = $('.tracks', root);
   let items = [];
-  const vl = new VirtualList({ scroller, host, renderRow: (t) => trackRowHtml(t, ctx, { removable }) });
-  bindRowActions(host, ctx, () => items, { onRemove });
+  const vl = new VirtualList({ scroller, host, renderRow: (t, i) => trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length }) });
+  bindRowActions(host, ctx, () => items, { onRemove, onMove });
   const update = () => {
     items = getTracks();
     vl.setItems(items);
@@ -44,13 +44,14 @@ export function libraryView(ctx, root) {
     const f = ui.filters;
     const on = { all: !f.liked && !f.unplayed && !f.offline && !f.minRating && !f.instrumental, liked: f.liked, unplayed: f.unplayed, offline: f.offline, rated: f.minRating >= 4, instrumental: f.instrumental };
     const adv = (f.model ? 1 : 0) + (f.archive ? 1 : 0);
-    return p.map(([id, l]) => '<button class="pill' + (on[id] ? ' on' : '') + '" data-pill="' + id + '" data-testid="pill-' + id + '" aria-pressed="' + !!on[id] + '">' + l + '</button>').join('') +
-      '<span class="pill-gap"></span><button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + 'Filters' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
-      '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span data-testid="sort-label">' + SORTS.find((s) => s.id === ui.sort).label + '</span></button>';
+    return '<div class="pills-q">' + p.map(([id, l]) => '<button class="pill' + (on[id] ? ' on' : '') + '" data-pill="' + id + '" data-testid="pill-' + id + '" aria-pressed="' + !!on[id] + '">' + l + '</button>').join('') + '</div>' +
+      '<div class="pills-t"><button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
+      '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + SORTS.find((s) => s.id === ui.sort).label + '</span></button></div>';
   };
   const header = '<div class="search"><span class="s-ic">' + icon('search', 18) + '</span><input type="search" dir="auto" autocomplete="off" spellcheck="false" placeholder="Search songs, lyrics, styles" aria-label="Search" data-testid="search-input" value="' + escapeHtml(ui.query) + '"><button class="s-clear" data-testid="search-clear" aria-label="Clear search"' + (ui.query ? '' : ' hidden') + '>' + icon('x', 14) + '</button></div><div class="pills" data-testid="pills"></div>';
   const v = listView(ctx, root, {
     title: 'Library', headerExtra: header,
+    actionsHtml: '<button class="btn tonal sm" data-testid="download-view" title="Save the songs shown here for offline">' + icon('download', 16) + 'Download</button>',
     getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks),
     emptyHtml: () => ctx.store.tracks.length ? '<div class="empty-ic">' + icon('search', 28) + '</div><h3>No matches</h3><p>Try a different word or clear your filters.</p><button class="btn tonal sm" data-testid="clear-filters">Clear search & filters</button>' : emptyLibraryHtml(ctx),
   });
@@ -66,6 +67,7 @@ export function libraryView(ctx, root) {
     if (e.target.closest('[data-testid="clear-filters"]')) { ui.query = ''; input.value = ''; clearBtn.hidden = true; ui.filters = defaultFilters(); renderPills(); v.update(); return; }
     if (e.target.closest('[data-action="setup"]')) { ctx.actions.openSetup(); return; }
     if (e.target.closest('[data-action="demo"]')) { location.href = location.pathname + '?demo=1'; return; }
+    if (e.target.closest('[data-testid="download-view"]')) { ctx.actions.downloadMany(ctx.actions.currentFilteredIds(), ui.query || activeFilterCount(ui.filters) ? 'this search & filter' : 'all'); return; }
     const p = e.target.closest('[data-pill]');
     if (p) {
       const f = ui.filters; const id = p.dataset.pill;
@@ -131,15 +133,20 @@ function playlistDetail(ctx, root, det) {
   const pl = () => ctx.store.state.playlists[det.id];
   if (!isSmart && (!pl() || pl().deletedAt)) { ctx.ui.playlistDetail = null; return playlistsView(ctx, root); }
   const getTracks = () => isSmart ? smartViewTracks(det.id, ctx.store.tracks, ctx.store.state, ctx.store.offline) : pl().trackIds.map((id) => ctx.store.byId.get(id)).filter(Boolean);
+  let editing = false;
   const v = listView(ctx, root, {
     title: isSmart ? sv.name : pl().name, subtitle: isSmart ? sv.desc : '', back: true, removable: !isSmart, getTracks,
+    isEditing: () => editing,
     onRemove: (id) => { ctx.actions.removeFromPlaylist(det.id, id); },
-    actionsHtml: '<button class="btn tonal sm" data-testid="download-list">' + icon('download', 16) + 'Download</button>' + (isSmart ? '' : '<button class="ic" data-testid="detail-more" aria-label="Playlist options">' + icon('more', 19) + '</button>'),
+    onMove: (from, to) => { ctx.actions.moveInPlaylist(det.id, from, to); },
+    actionsHtml: '<button class="btn tonal sm" data-testid="download-list">' + icon('download', 16) + 'Download</button>' + (isSmart ? '' : '<button class="btn tonal sm" data-testid="edit-playlist" aria-pressed="false">' + icon('edit', 16) + '<span>Edit</span></button><button class="ic" data-testid="detail-more" aria-label="Playlist options">' + icon('more', 19) + '</button>'),
     emptyHtml: '<h3>Nothing here yet</h3><p>' + (isSmart ? 'Songs show up here automatically as you listen, rate and download.' : 'Add songs from the Library with the ⋯ menu.') + '</p>',
   });
   root.addEventListener('click', (e) => {
     if (e.target.closest('[data-testid="download-list"]')) ctx.actions.downloadMany(getTracks().map((t) => t.fileId), 'playlist');
     const m = e.target.closest('[data-testid="detail-more"]'); if (m) ctx.actions.playlistMenu(m, det.id, () => ctx.rerender());
+    const ed = e.target.closest('[data-testid="edit-playlist"]');
+    if (ed) { editing = !editing; ed.setAttribute('aria-pressed', String(editing)); ed.classList.toggle('on', editing); ed.querySelector('span').textContent = editing ? 'Done' : 'Edit'; root.querySelector('.scroller').classList.toggle('editing', editing); v.refreshRows(); }
   });
   v.update();
   return { ...v, onState: () => { if (!isSmart && (!pl() || pl().deletedAt)) { ctx.nav('playlists'); return; } if (!isSmart) $('[data-testid="view-title"]', root).textContent = pl().name; v.update(); }, onLibrary: () => v.update(), onOffline: () => (det.id === 'offline' ? v.update() : v.refreshRows()) };
@@ -220,7 +227,8 @@ export function offlineView(ctx, root) {
       '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays & playlists sync through player-state.json in your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">' + icon('download', 18) + 'Downloads</h2><p class="muted"><b data-testid="offline-count">' + ctx.store.offline.size + '</b> of ' + ctx.store.tracks.length + ' songs saved on this device (' + fmtBytes(pinnedBytes) + ').</p>' +
         '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
-        '<div class="row-btns"><button class="btn primary sm" data-o="dl-all" data-testid="dl-all">Download All</button><button class="btn tonal sm" data-o="dl-filtered" data-testid="dl-filtered">Download Filtered</button><button class="btn tonal sm" data-o="dl-top" data-testid="dl-top">Download Top Rated</button>' + (prog.running ? '<button class="btn ghost sm" data-o="dl-cancel" data-testid="dl-cancel">Cancel</button>' : '') + '<button class="btn danger-ghost sm" data-o="dl-clear" data-testid="dl-clear">Remove All Downloads</button></div></section>' +
+        '<div class="row-btns"><button class="btn primary sm" data-o="dl-all" data-testid="dl-all">Download All</button><button class="btn tonal sm" data-o="dl-filtered" data-testid="dl-filtered">Download Library View (' + ctx.actions.currentFilteredIds().length + ')</button><button class="btn tonal sm" data-o="dl-top" data-testid="dl-top">Download Top Rated</button>' + (prog.running ? '<button class="btn ghost sm" data-o="dl-cancel" data-testid="dl-cancel">Cancel</button>' : '') + '<button class="btn danger-ghost sm" data-o="dl-clear" data-testid="dl-clear">Remove All Downloads</button></div>' +
+        '<p class="muted small" data-testid="dl-filtered-note">Library View uses the search and filters set on the Library tab: <b>' + escapeHtml(ctx.actions.filterSummary()) + '</b></p></section>' +
       '<section class="panel"><h2 class="sec-h">Storage</h2><div class="meter" data-testid="storage-meter"><i style="width:' + pct.toFixed(1) + '%"></i></div><p class="muted small">' + fmtBytes(est.usage) + ' used of ' + fmtBytes(est.quota) + ' available to this app' + (persisted ? ' · protected from cleanup' : '') + '</p>' + (persisted ? '' : '<div class="row-btns"><button class="btn tonal sm" data-o="persist">Keep downloads safe</button></div>') + '</section>' +
       '<section class="panel"><h2 class="sec-h">Auto-cache</h2><p class="muted small" data-testid="lru-info">The last ' + idb.LRU_MAX + ' songs you streamed stay cached for instant replay. Now: ' + lru.count + ' songs, ' + fmtBytes(lru.size) + '.</p><div class="row-btns"><button class="btn tonal sm" data-o="lru-clear" data-testid="lru-clear">Clear cache</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">Backup</h2><p class="muted small">Export your ratings, play counts, notes and playlists as JSON, or import a backup (it merges, never overwrites).</p><div class="row-btns"><button class="btn tonal sm" data-o="export" data-testid="export-state">' + icon('download', 16) + 'Export State JSON</button><label class="btn tonal sm file-btn">' + icon('upload', 16) + 'Import State JSON<input type="file" accept="application/json,.json" data-testid="import-state" hidden></label></div></section>' +

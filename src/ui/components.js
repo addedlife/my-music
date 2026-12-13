@@ -94,7 +94,7 @@ export function modal({ title, body = '', actions = [], testid = 'modal', wide =
     wrap.querySelector('[data-close]').onclick = () => close(null);
     wrap.querySelectorAll('[data-res]').forEach((b) => b.onclick = () => close({ action: b.dataset.res, root: wrap, values: Object.fromEntries([...wrap.querySelectorAll('input[name],select[name],textarea[name]')].map((i) => [i.name, i.value])) }));
     onMount && onMount(wrap, close);
-    const first = wrap.querySelector('input,textarea'); if (first) setTimeout(() => first.focus(), 30);
+    const first = wrap.querySelector('input,textarea'); if (first) setTimeout(() => { if (!wrap.contains(document.activeElement)) first.focus(); }, 30); // never steal focus from a field the user already moved to
   });
 }
 

@@ -74,6 +74,14 @@ A.newPlaylist = async (withTrack) => {
   return p;
 };
 A.removeFromPlaylist = (pid, tid) => store.mutate((s) => C.removeFromPlaylist(s, pid, tid));
+A.moveInPlaylist = (pid, from, to) => store.mutate((s) => C.movePlaylistTrack(s, pid, from, to));
+A.filterSummary = () => {
+  const u = ctx.ui.library; const f = u.filters; const parts = [];
+  if (u.query) parts.push('“' + u.query + '”');
+  if (f.liked) parts.push('Liked'); if (f.unplayed) parts.push('Unplayed'); if (f.offline) parts.push('Offline'); if (f.instrumental) parts.push('Instrumental');
+  if (f.minRating) parts.push(f.minRating + '★ & up'); if (f.model) parts.push(f.model.replace(/\s*\(.*\)$/, '')); if (f.archive) parts.push(f.archive);
+  return parts.length ? parts.join(' · ') : 'All songs (no search or filters)';
+};
 A.playlistMenu = (anchor, pid, after) => {
   const p = store.state.playlists[pid]; if (!p) return;
   menu(anchor, [{ id: 'play', label: 'Play', icon: 'play' }, { id: 'shuffle', label: 'Shuffle', icon: 'shuffle' }, { id: 'download', label: 'Download offline', icon: 'download' }, { sep: true }, { id: 'rename', label: 'Rename', icon: 'edit', testid: 'pl-rename' }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, testid: 'pl-delete' }], async (v) => {
@@ -88,9 +96,11 @@ A.playlistMenu = (anchor, pid, after) => {
 A.trackMenu = (anchor, id) => {
   const pls = C.livePlaylists(store.state);
   const off = store.offline.has(id);
+  const liked = store.stats(id).liked;
   menu(anchor, [
     { id: 'next', label: 'Play Next', icon: 'next', testid: 'menu-play-next' },
     { id: 'queue', label: 'Add to Queue', icon: 'queue', testid: 'menu-add-queue' },
+    { id: 'like', label: liked ? 'Unlike' : 'Like', icon: liked ? 'heartFill' : 'heart', testid: 'menu-like' },
     { id: 'dl', label: off ? 'Remove Download' : 'Download', icon: off ? 'trash' : 'download', testid: 'menu-download' },
     { sep: true }, { header: 'Add to playlist' },
     ...pls.map((p) => ({ id: 'pl:' + p.id, label: p.name, icon: 'playlist', testid: 'menu-pl' })),
@@ -99,6 +109,7 @@ A.trackMenu = (anchor, id) => {
     if (v === 'next') { ctx.engine.playNext(id); toast('Playing next'); }
     else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
     else if (v === 'dl') A.toggleDownload(id);
+    else if (v === 'like') A.toggleLike(id);
     else if (v === 'newpl') A.newPlaylist([id]);
     else if (v.startsWith('pl:')) { const pid = v.slice(3); const n = store.mutate((s) => C.addToPlaylist(s, pid, [id])); toast(n ? 'Added to “' + store.state.playlists[pid].name + '”' : 'Already in that playlist'); }
   }, { testid: 'track-menu' });
@@ -201,7 +212,7 @@ async function boot() {
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
   adapter.preload();
   if (adapter.hasValidToken()) sync.fullSync().catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
-  window.__dmp = ctx; // debugging + tests
+  if (DEMO) window.__dmp = ctx; // debugging + tests: demo mode only, never with a real Drive library
   document.documentElement.dataset.ready = '1';
 }
 

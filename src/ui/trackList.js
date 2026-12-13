@@ -33,7 +33,7 @@ export class VirtualList {
   destroy() { this.scroller.removeEventListener('scroll', this.onScroll); this.ro.disconnect(); }
 }
 
-export function trackRowHtml(t, ctx, { removable = false } = {}) {
+export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0 } = {}) {
   const st = ctx.store.stats(t.fileId);
   const isCur = ctx.engine.currentId === t.fileId;
   const playing = isCur && ctx.engine.isPlaying;
@@ -43,6 +43,14 @@ export function trackRowHtml(t, ctx, { removable = false } = {}) {
   const dl = off ? '<button class="ic dl on" data-act="dl" aria-label="Downloaded — remove" title="Saved offline" data-testid="row-offline">' + icon('offline', 20) + '</button>'
     : dling ? '<button class="ic dl busy" data-act="dl" aria-label="Downloading">' + '<span class="spinner"></span></button>'
     : '<button class="ic dl" data-act="dl" aria-label="Download for offline" data-testid="row-download">' + icon('download', 19) + '</button>';
+  if (editing) {
+    // Edit mode (playlists): just reorder + remove, nothing else to mis-tap.
+    return '<div class="row editing" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' + artHtml(t, 'sm') +
+      '<div class="row-meta"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + '</div></div>' +
+      '<button class="ic" data-act="up" aria-label="Move up" data-testid="row-up"' + (index === 0 ? ' disabled' : '') + '>' + icon('arrowUp', 19) + '</button>' +
+      '<button class="ic" data-act="down" aria-label="Move down" data-testid="row-down"' + (index >= total - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 19) + '</button>' +
+      '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
+  }
   return '<div class="row' + (isCur ? ' current' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', playing) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-act="play"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + (st.plays ? ' · <span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '') + '</div></div>' +
@@ -50,7 +58,6 @@ export function trackRowHtml(t, ctx, { removable = false } = {}) {
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
     dl +
     '<span class="row-dur">' + escapeHtml(t.durationText || '') + '</span>' +
-    (removable ? '<button class="ic" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('x', 17) + '</button>' : '') +
     '<button class="ic more" data-act="more" aria-label="More actions" data-testid="row-more">' + icon('more', 19) + '</button>' +
     '</div>';
 }
@@ -71,5 +78,6 @@ export function bindRowActions(host, ctx, getList, extra = {}) {
     else if (act === 'dl') ctx.actions.toggleDownload(id);
     else if (act === 'more') ctx.actions.trackMenu(btn, id, extra);
     else if (act === 'remove' && extra.onRemove) extra.onRemove(id);
+    else if ((act === 'up' || act === 'down') && extra.onMove) { const vr = btn.closest('.vrow'); const i = vr ? Number(vr.dataset.index) : -1; if (i >= 0) extra.onMove(i, act === 'up' ? i - 1 : i + 1); }
   });
 }
