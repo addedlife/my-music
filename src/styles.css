@@ -346,3 +346,9 @@ textarea.field{padding:12px;height:auto}
  .row{gap:2px;padding:0 0 0 4px}
  .list-actions{gap:8px;flex-wrap:wrap}
 }
+@media (max-width:640px){
+ .np-grid{padding-left:20px;padding-right:20px}
+ .np-tools{flex-wrap:nowrap;gap:6px}
+ .np-tools .chip.icon-sm{width:44px;padding:0;justify-content:center}
+ .np-tools .chip.icon-sm span{display:none}
+}

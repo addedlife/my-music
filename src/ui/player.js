@@ -39,9 +39,9 @@ export function mountPlayer(ctx) {
       '<button class="ic xl" data-p="next" aria-label="Next" data-testid="np-next">' + icon('next', 34) + '</button>' +
       '<button class="ic tg' + (E.repeat !== 'off' ? ' on' : '') + '" data-p="repeat" aria-label="Repeat ' + E.repeat + '" data-repeat="' + E.repeat + '" data-testid="np-repeat">' + icon('repeat', 21) + (E.repeat === 'one' ? '<b class="rep1">1</b>' : '') + '</button></div>' +
       '<div class="np-tools"><button class="chip" data-p="speed" data-testid="np-speed">' + icon('speed', 16) + '<span>' + E.rate + '×</span></button>' +
-      '<button class="chip' + (E.sleep !== 'off' ? ' on' : '') + '" data-p="sleep" data-testid="np-sleep">' + icon('timer', 16) + '<span>' + sleepLbl + '</span></button>' +
+      '<button class="chip' + (E.sleep !== 'off' ? ' on' : ' icon-sm') + '" data-p="sleep" data-testid="np-sleep" aria-label="Sleep timer">' + icon('timer', 16) + '<span>' + sleepLbl + '</span></button>' +
       '<button class="chip' + (off ? ' on' : '') + '" data-p="dl" data-testid="np-download">' + (dl ? '<span class="spinner"></span><span>Saving…</span>' : icon(off ? 'check' : 'download', 16) + '<span>' + (off ? 'Offline' : 'Download') + '</span>') + '</button>' +
-      '<button class="chip" data-p="more" data-testid="np-more">' + icon('more', 16) + '<span>More</span></button></div>';
+      '<button class="chip icon-sm" data-p="more" data-testid="np-more" aria-label="More">' + icon('more', 16) + '<span>More</span></button></div>';
   };
 
   const panelHtml = () => {
