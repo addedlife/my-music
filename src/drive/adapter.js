@@ -3,6 +3,7 @@
 // getIndexMeta() -> {id, modifiedTime, md5Checksum} | null, downloadJson(id),
 // fetchAudio(fileId, signal) -> Blob, listMp3Files() -> [{id,name,size,createdTime}],
 // getStateMeta() -> {id, modifiedTime} | null, readState(id), writeState(state, id) -> {id, modifiedTime}
+// getExtraMeta(), readExtra(id), writeExtra({tracks}, id): app-owned library-extra.json (songs found by Sync New Files)
 export class AuthRequiredError extends Error { constructor(msg) { super(msg || 'Reconnect Google Drive'); this.name = 'AuthRequiredError'; } }
 export class DriveError extends Error { constructor(status, msg) { super(msg || 'Drive error ' + status); this.name = 'DriveError'; this.status = status; } }
 
@@ -20,6 +21,17 @@ export function backoffDelay(attempt, base = 500, cap = 16000) {
 
 export function titleFromFilename(name) {
   return String(name || '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/^\d+_\d+\s*-\s*/, '').trim() || 'Untitled';
+}
+
+// Merge the app-owned supplement into the local extra list: union by fileId,
+// dropping anything the main library-index.json already has.
+export function mergeExtraTracks(local, remote, indexIds = new Set()) {
+  const out = []; const seen = new Set();
+  for (const t of [...(local || []), ...(remote || [])]) {
+    if (!t || !t.fileId || seen.has(t.fileId) || indexIds.has(t.fileId)) continue;
+    seen.add(t.fileId); out.push(t);
+  }
+  return out;
 }
 
 export function trackFromDriveFile(file) {

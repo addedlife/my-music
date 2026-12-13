@@ -10,6 +10,8 @@ const APPDATA_KEY = 'dmp:useAppData';
 const STATE_ID_KEY = 'dmp:stateFileId';
 const STATE_NAME = 'player-state.json';
 const INDEX_NAME = 'library-index.json';
+const EXTRA_NAME = 'library-extra.json'; // app-owned supplement to library-index.json
+const EXTRA_ID_KEY = 'dmp:extraFileId';
 
 let gisPromise = null;
 export function loadGis() {
@@ -124,35 +126,35 @@ export class GoogleDriveAdapter extends EventTarget {
     return files.filter((x) => /\.mp3$/i.test(x.name) || /^audio\//.test(x.mimeType || ''));
   }
 
-  async getStateMeta() {
-    const cached = localStorage.getItem(STATE_ID_KEY);
+  // App-owned JSON files (player-state.json, library-extra.json) live in the music folder
+  // (created by this app, so drive.file can rewrite them) or in appDataFolder as a fallback.
+  async findAppFile(name, idKey) {
+    const cached = localStorage.getItem(idKey);
     if (cached) {
       try {
         const m = await this.json(API + '/files/' + encodeURIComponent(cached) + '?fields=id,modifiedTime,trashed');
         if (!m.trashed) return m;
       } catch (e) { if (e.name === 'AuthRequiredError') throw e; }
-      localStorage.removeItem(STATE_ID_KEY);
+      localStorage.removeItem(idKey);
     }
     const files = this.useAppData
-      ? await this.listAll("name = '" + STATE_NAME + "' and trashed = false", 'id,modifiedTime', '&spaces=appDataFolder')
-      : await this.listAll("'" + q(this.folderId) + "' in parents and name = '" + STATE_NAME + "' and trashed = false", 'id,modifiedTime');
+      ? await this.listAll("name = '" + name + "' and trashed = false", 'id,modifiedTime', '&spaces=appDataFolder')
+      : await this.listAll("'" + q(this.folderId) + "' in parents and name = '" + name + "' and trashed = false", 'id,modifiedTime');
     files.sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
-    if (files[0]) localStorage.setItem(STATE_ID_KEY, files[0].id);
+    if (files[0]) localStorage.setItem(idKey, files[0].id);
     return files[0] || null;
   }
-  async readState(id) { return this.downloadJson(id); }
-  async writeState(state, id) {
-    const body = JSON.stringify(state);
+  async writeAppFile(name, idKey, obj, id) {
+    const body = JSON.stringify(obj);
     if (id) {
-      const r = await this.json(UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
-      return r;
+      return this.json(UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
     }
     const boundary = 'dmp' + Math.random().toString(36).slice(2);
-    const meta = { name: STATE_NAME, mimeType: 'application/json', parents: [this.useAppData ? 'appDataFolder' : this.folderId] };
+    const meta = { name, mimeType: 'application/json', parents: [this.useAppData ? 'appDataFolder' : this.folderId] };
     const multipart = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + body + '\r\n--' + boundary + '--';
     try {
       const r = await this.json(UPLOAD + '/files?uploadType=multipart&fields=id,modifiedTime', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: multipart });
-      localStorage.setItem(STATE_ID_KEY, r.id);
+      localStorage.setItem(idKey, r.id);
       return r;
     } catch (e) {
       if (e.name === 'DriveError' && (e.status === 403 || e.status === 404) && !this.useAppData) {
@@ -164,4 +166,10 @@ export class GoogleDriveAdapter extends EventTarget {
       throw e;
     }
   }
+  getStateMeta() { return this.findAppFile(STATE_NAME, STATE_ID_KEY); }
+  async readState(id) { return this.downloadJson(id); }
+  writeState(state, id) { return this.writeAppFile(STATE_NAME, STATE_ID_KEY, state, id); }
+  getExtraMeta() { return this.findAppFile(EXTRA_NAME, EXTRA_ID_KEY); }
+  async readExtra(id) { return this.downloadJson(id); }
+  writeExtra(obj, id) { return this.writeAppFile(EXTRA_NAME, EXTRA_ID_KEY, obj, id); }
 }

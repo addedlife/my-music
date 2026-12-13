@@ -1,6 +1,6 @@
 import * as idb from '../storage/idb.js';
 import { mergePlayerState, sanitizeState } from '../state/crdt.js';
-import { trackFromDriveFile } from '../drive/adapter.js';
+import { trackFromDriveFile, mergeExtraTracks } from '../drive/adapter.js';
 
 export class SyncManager extends EventTarget {
   constructor({ adapter, store }) {
@@ -73,7 +73,30 @@ export class SyncManager extends EventTarget {
     return this.busy;
   }
 
-  fullSync() { return this.run('Syncing…', async () => { await this.refreshIndex(); await this.pull(); await this.push(); }); }
+  indexIds() { return new Set(this.store.tracks.filter((t) => !t.addedFromDrive).map((t) => t.fileId)); }
+
+  // Pull songs other devices found with Sync New Files (library-extra.json) into this device.
+  async pullExtra() {
+    if (!this.adapter.getExtraMeta) return null;
+    const meta = await this.adapter.getExtraMeta();
+    if (!meta) return null;
+    const data = await this.adapter.readExtra(meta.id);
+    const remote = data && Array.isArray(data.tracks) ? data.tracks : [];
+    const merged = mergeExtraTracks(this.store.extraTracks, remote, this.indexIds());
+    if (merged.length !== this.store.extraTracks.length) {
+      await idb.metaSet('extraTracks', merged);
+      const index = (await idb.metaGet('index')) || { tracks: [] };
+      this.store.setIndex(index, merged);
+    }
+    return meta;
+  }
+  async pushExtra() {
+    if (!this.adapter.writeExtra) return;
+    const meta = await this.pullExtra();
+    await this.adapter.writeExtra({ version: 1, updatedAt: new Date().toISOString(), tracks: this.store.extraTracks }, meta ? meta.id : null);
+  }
+
+  fullSync() { return this.run('Syncing…', async () => { await this.refreshIndex(); await this.pullExtra(); await this.pull(); await this.push(); }); }
   syncNow() { return this.fullSync(); }
 
   syncNewFiles() {
@@ -86,6 +109,7 @@ export class SyncManager extends EventTarget {
         await idb.metaSet('extraTracks', extra);
         const index = (await idb.metaGet('index')) || { tracks: [] };
         this.store.setIndex(index, extra);
+        await this.pushExtra(); // share with your other devices
       }
       return added.length;
     });

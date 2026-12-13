@@ -40,6 +40,7 @@ export function mockTracks() {
 }
 
 const STATE_KEY = 'dmp-mock-drive:player-state';
+const EXTRA_KEY = 'dmp-mock-drive:library-extra';
 
 export class MockDriveAdapter extends EventTarget {
   constructor({ latency = 40 } = {}) {
@@ -75,6 +76,14 @@ export class MockDriveAdapter extends EventTarget {
     return { id: 'mock-state', modifiedTime: JSON.parse(raw).modifiedTime };
   }
   async readState() { await abortableSleep(this.latency); return JSON.parse(localStorage.getItem(STATE_KEY)).state; }
+  async getExtraMeta() { const raw = localStorage.getItem(EXTRA_KEY); return raw ? { id: 'mock-extra', modifiedTime: JSON.parse(raw).modifiedTime } : null; }
+  async readExtra() { await abortableSleep(this.latency); return JSON.parse(localStorage.getItem(EXTRA_KEY)).data; }
+  async writeExtra(data) {
+    await abortableSleep(this.latency);
+    const modifiedTime = new Date().toISOString();
+    localStorage.setItem(EXTRA_KEY, JSON.stringify({ modifiedTime, data }));
+    return { id: 'mock-extra', modifiedTime };
+  }
   async writeState(state) {
     await abortableSleep(this.latency);
     const modifiedTime = new Date().toISOString();

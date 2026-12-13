@@ -31,7 +31,7 @@ describe('CRDT player state', () => {
     C.setRating(a, 't', 2, 500); C.setRating(b, 't', 4, 500);
     expect(C.mergePlayerState(a, b).tracks.t.rating).toBe(C.mergePlayerState(b, a).tracks.t.rating);
   });
-  it('handles playlist tombstones and prunes them after 30 days', () => {
+  it('handles playlist tombstones and compacts them after 30 days', () => {
     const a = C.createEmptyState();
     C.createPlaylist(a, 'Shabbos', 1000, 'p1'); C.addToPlaylist(a, 'p1', ['x', 'y'], 1100);
     const b = structuredClone(a);
@@ -43,9 +43,35 @@ describe('CRDT player state', () => {
     // edit after delete wins (resurrect)
     const c = structuredClone(a); C.renamePlaylist(c, 'p1', 'Later edit', 5000);
     expect(C.livePlaylists(C.mergePlayerState(b, c, 6000))).toHaveLength(1);
-    // pruned after TTL
+    // compacted (not dropped) after TTL
     const late = 2000 + C.TOMBSTONE_TTL_MS + 1;
-    expect(C.mergePlayerState(b, C.createEmptyState(), late).playlists.p1).toBeUndefined();
+    const compact = C.mergePlayerState(b, C.createEmptyState(), late).playlists.p1;
+    expect(compact).toMatchObject({ id: 'p1', name: '', trackIds: [], deletedAt: 2000 });
+  });
+  it('a stale device cannot resurrect a deleted playlist after the tombstone is compacted (edge case 3)', () => {
+    const stale = C.createEmptyState();
+    C.createPlaylist(stale, 'Old Mix', 1000, 'p1'); C.addToPlaylist(stale, 'p1', ['x'], 1100);
+    const live = structuredClone(stale);
+    C.deletePlaylist(live, 'p1', 2000);
+    const day40 = 2000 + 40 * 24 * 3600 * 1000;
+    const compacted = C.mergePlayerState(live, C.createEmptyState(), day40);
+    // 40 days later the offline device comes back with its old live copy
+    const merged = C.mergePlayerState(compacted, stale, day40 + 1);
+    expect(C.livePlaylists(merged)).toHaveLength(0);
+    expect(C.livePlaylists(C.mergePlayerState(stale, compacted, day40 + 1))).toHaveLength(0);
+    // and it survives a JSON round trip through sanitizeState
+    expect(C.livePlaylists(C.mergePlayerState(C.sanitizeState(JSON.parse(JSON.stringify(merged))), stale, day40 + 2))).toHaveLength(0);
+  });
+  it('reorders playlist tracks and the newer order wins on merge', () => {
+    const a = C.createEmptyState();
+    C.createPlaylist(a, 'Mix', 1000, 'p1'); C.addToPlaylist(a, 'p1', ['a', 'b', 'c'], 1100);
+    const b = structuredClone(a);
+    expect(C.movePlaylistTrack(a, 'p1', 2, 0, 1200)).toBe(true);
+    expect(a.playlists.p1.trackIds).toEqual(['c', 'a', 'b']);
+    expect(C.movePlaylistTrack(a, 'p1', 0, 0, 1300)).toBe(false);
+    expect(C.movePlaylistTrack(a, 'p1', 1, 99, 1300)).toBe(true);
+    expect(a.playlists.p1.trackIds).toEqual(['c', 'b', 'a']);
+    expect(C.mergePlayerState(b, a, 2000).playlists.p1.trackIds).toEqual(['c', 'b', 'a']);
   });
   it('unions history by id, newest first, capped at 500', () => {
     const a = C.createEmptyState(), b = C.createEmptyState();

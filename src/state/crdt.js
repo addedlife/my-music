@@ -1,7 +1,8 @@
 // Conflict-free player state (player-state.json).
 // - Per-device counters per track (max-merge per device, summed for display)
 // - Field-level last-writer-wins for rating / liked / notes
-// - Playlists with tombstones (pruned 30 days after deletion)
+// - Playlists with tombstones (compacted 30 days after deletion, never dropped, so a
+//   stale device can't bring a deleted playlist back)
 // - recentHistory unioned by event id, newest first, capped at 500
 export const SCHEMA = 1;
 export const HISTORY_CAP = 500;
@@ -112,6 +113,24 @@ export function removeFromPlaylist(state, id, trackId, now = Date.now()) {
   if (p.trackIds.length !== before) touchPl(state, p, now);
 }
 
+// Old tombstones keep only what the merge needs (id + deletion version): a few bytes each.
+export function compactTombstone(p) {
+  return { id: p.id, name: '', trackIds: [], createdAt: 0, updatedAt: Math.max(p.updatedAt || 0, p.deletedAt || 0), deletedAt: p.deletedAt };
+}
+
+export function movePlaylistTrack(state, id, from, to, now = Date.now()) {
+  const p = state.playlists[id];
+  if (!p || p.deletedAt) return false;
+  const n = p.trackIds.length;
+  if (from < 0 || from >= n) return false;
+  to = Math.max(0, Math.min(n - 1, to));
+  if (from === to) return false;
+  const [t] = p.trackIds.splice(from, 1);
+  p.trackIds.splice(to, 0, t);
+  touchPl(state, p, now);
+  return true;
+}
+
 export function livePlaylists(state) {
   return Object.values(state.playlists || {})
     .filter((p) => !p.deletedAt)
@@ -185,7 +204,7 @@ export function mergePlayerState(local, remote, now = Date.now()) {
   }
   for (const id of new Set([...Object.keys(a.playlists || {}), ...Object.keys(b.playlists || {})])) {
     const p = mergePlaylist((a.playlists || {})[id], (b.playlists || {})[id]);
-    if (p && p.deletedAt && now - p.deletedAt > TOMBSTONE_TTL_MS) continue;
+    if (p && p.deletedAt && now - p.deletedAt > TOMBSTONE_TTL_MS) { out.playlists[id] = compactTombstone(p); continue; }
     if (p) out.playlists[id] = p;
   }
   out.recentHistory = mergeHistory(a.recentHistory, b.recentHistory);
