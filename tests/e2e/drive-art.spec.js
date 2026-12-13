@@ -72,8 +72,8 @@ test('new version pill: appears when version.json is newer, shows notes, Update 
   await page.getByTestId('update-notes-btn').click();
   await expect(page.getByTestId('update-notes')).toContainText('Fixed a thing');
   await page.getByTestId('update-dismiss').click(); await expect(pill).toHaveCount(0);
-  await expect(page.locator('.ver-dot').first()).toBeVisible();                   // the dot stays after dismissing
-  await page.getByTestId('version-label').first().click();
+  await expect(page.locator('[data-ver-dot]:visible').first()).toBeVisible();                   // the dot stays after dismissing
+  await page.getByTestId('about-whatsnew').click();
   await expect(page.getByTestId('wn-update')).toContainText('99.0.0');
   await page.unroute('**/version.json*');
   await Promise.all([page.waitForNavigation(), page.getByTestId('wn-update-btn').click()]);

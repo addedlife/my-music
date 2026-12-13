@@ -1,7 +1,7 @@
 // Bug-log button + sheet: a port of the Shamash bug log's features to this vanilla app.
 // Floating icon on every screen -> quick entry sheet (type, text, voice, screenshots, send-now) with auto-captured
 // context; filterable list with status menu, notes/replies, resolve-with-verification; copy-for-team and run brief;
-// the sender that hands tickets to CodeGeek; works offline (local queue, merged into Drive's bug-log.json later).
+// the sender that hands tickets to MusicMan; works offline (local queue, merged into Drive's bug-log.json later).
 import './buglog.css';
 import * as idb from '../storage/idb.js';
 import { icon } from '../ui/icons.js';
@@ -13,7 +13,7 @@ import { TYPES, STATUSES, VERIFICATIONS, FILTERS, typeOf, statusOf, statusId, ma
 import { threadNotes, noteAuthor, noteKey, OWNER } from './notes.js';
 import { copyForTeam, runBrief, ticketText, contextLine } from './handoff.js';
 import { captureContext } from './context.js';
-import { getHook, saveHook, maskKey, validHookUrl, buildPayload, pickOpen, sendToCodeGeek, reasonWords } from './hook.js';
+import { getHook, saveHook, maskKey, validHookUrl, buildPayload, pickOpen, sendToMusicMan, reasonWords } from './hook.js';
 import { driveRemote, canSync, LOG_ID_KEY } from './driveRemote.js';
 
 const CORNER_KEY = 'dmp:buglogCorner';
@@ -60,14 +60,14 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
           '<details class="bl-ctx"><summary data-testid="buglog-ctx-sum">Auto-attached context</summary><div class="small muted" data-testid="buglog-ctx"></div></details>' +
           '<div class="bl-add-row"><button class="ic" data-bl="mic" aria-label="Dictate" title="Dictate" data-testid="buglog-mic" hidden>' + bicon('mic', 19) + '</button>' +
             '<button class="ic" data-bl="attach" aria-label="Add a screenshot" title="Add a screenshot" data-testid="buglog-attach">' + bicon('clip', 19) + '</button><input type="file" accept="image/*" multiple hidden data-testid="buglog-file">' +
-            '<label class="bl-sendnow"><input type="checkbox" data-testid="buglog-sendnow"> Send to CodeGeek now</label>' +
+            '<label class="bl-sendnow"><input type="checkbox" data-testid="buglog-sendnow"> Send to MusicMan now</label>' +
             '<button class="btn primary sm" data-bl="add" data-testid="buglog-add">Add</button></div>' +
         '</div>' +
         '<div class="bl-filters" role="toolbar" aria-label="Filter">' + FILTERS.map((f) => '<button class="chip" data-filter="' + f.id + '" data-testid="buglog-filter-' + f.id + '">' + f.label + '</button>').join('') + '</div>' +
         '<div class="bl-list" data-testid="buglog-list"></div></div>' +
       '<footer class="bl-foot"><span class="bl-sync small muted" data-testid="buglog-sync"></span>' +
         '<button class="btn tonal sm" data-bl="copylist" data-testid="buglog-copy">' + bicon('copy', 16) + 'Copy list</button>' +
-        '<span class="bl-split"><button class="btn primary sm" data-bl="send" data-testid="buglog-send">' + bicon('send', 16) + 'Send to CodeGeek</button><button class="btn primary sm bl-caret" data-bl="more" aria-label="More bug log actions" data-testid="buglog-more">' + icon('chevronDown', 16) + '</button></span></footer>' +
+        '<span class="bl-split"><button class="btn primary sm" data-bl="send" data-testid="buglog-send">' + bicon('send', 16) + 'Send to MusicMan</button><button class="btn primary sm bl-caret" data-bl="more" aria-label="More bug log actions" data-testid="buglog-more">' + icon('chevronDown', 16) + '</button></span></footer>' +
     '</section></div>';
   document.body.appendChild(root);
   const $q = (s) => root.querySelector(s);
@@ -172,7 +172,7 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
   $q('[data-bl=add]').addEventListener('click', addTicket);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); addTicket(); } });
 
-  // ---------- sender: hand tickets to CodeGeek ----------
+  // ---------- sender: hand tickets to MusicMan ----------
   function banner(text, kind = 'ok') {
     S.banner = text ? { text, kind } : null; const el = $q('.bl-banner');
     el.hidden = !text; el.className = 'bl-banner ' + kind; el.textContent = text || ''; el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
@@ -186,38 +186,38 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
     const picked = pickOpen(store.bugs, ids);
     if (!picked.length) { if (!quiet) toast('Nothing unresolved to send'); return { ok: false, reason: 'empty' }; }
     const payload = buildPayload(store.bugs, { ids: picked.map((b) => b.id), appVersion: version, logFileId: logFileId() });
-    const res = await sendToCodeGeek(payload);
+    const res = await sendToMusicMan(payload);
     const n = picked.length;
     if (res.ok) {
       store.markSent(picked.map((b) => b.id)); setQueued(queued().filter((x) => !picked.some((b) => b.id === x)));
-      banner('CodeGeek started on ' + n + ' ticket' + (n === 1 ? '' : 's') + '. Its progress shows in Grok Bot.', 'ok'); return res;
+      banner((res.unconfirmed ? 'Sent to MusicMan' : 'MusicMan started') + ' on ' + n + ' ticket' + (n === 1 ? '' : 's') + '. Its progress shows in Grok Bot.', 'ok'); return res;
     }
-    // Same fallback as Shamash: copy the brief so it can be pasted into the CodeGeek chat.
+    // Same fallback as Shamash: copy the brief so it can be pasted into the MusicMan chat.
     const copied = await copyText(runBrief(store.bugs, { appVersion: version }));
     if (res.reason === 'offline' || res.reason === 'unreachable') setQueued([...queued(), ...picked.map((b) => b.id)]);
-    banner('CodeGeek did not start on its own (' + reasonWords(res.reason, res.status) + ').' + (copied ? ' The brief is on your clipboard: paste it into the CodeGeek chat to start.' : '') + (res.reason === 'offline' ? ' It will retry when you are back online.' : ''), 'error');
+    banner('MusicMan did not start on its own (' + reasonWords(res.reason, res.status) + ').' + (copied ? ' The brief is on your clipboard: paste it into the MusicMan chat to start.' : '') + (res.reason === 'offline' ? ' It will retry when you are back online.' : ''), 'error');
     return res;
   }
   window.addEventListener('online', async () => { const q = queued(); if (q.length && getHook()) { await sendTickets(q, { quiet: true }); } trySync(); });
 
   async function hookSettings() {
     const h = getHook();
-    const r = await modal({ title: 'CodeGeek hook', testid: 'hook-modal', wide: true,
-      body: '<p class="muted small">The webhook address and key of the CodeGeek routine that works this log. They are saved <b>only on this device</b> — never in the app’s code or in a setup link.</p>' +
+    const r = await modal({ title: 'MusicMan hook', testid: 'hook-modal', wide: true,
+      body: '<p class="muted small">The webhook address and key of the MusicMan routine that works this log. They are saved <b>only on this device</b> — never in the app’s code or in a setup link.</p>' +
         '<label class="lbl">Webhook URL<input class="field" name="url" data-testid="hook-url" placeholder="https://…" value="' + escapeHtml(h ? h.url : '') + '" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
         '<label class="lbl">Key<input class="field" name="key" type="password" data-testid="hook-key" placeholder="' + (h ? maskKey(h.key) + ' (leave blank to keep)' : 'Paste the routine key') + '" autocomplete="off"></label>' +
-        '<p class="small muted" data-testid="hook-status">' + (h ? 'A hook is saved on this device.' : 'No hook saved. “Send to CodeGeek” will copy the brief instead.') + '</p>',
+        '<p class="small muted" data-testid="hook-status">' + (h ? 'A hook is saved on this device.' : 'No hook saved. “Send to MusicMan” will copy the brief instead.') + '</p>',
       actions: [{ id: 'remove', label: 'Remove', danger: false }, { id: 'test', label: 'Test' }, { id: 'save', label: 'Save', primary: true, testid: 'hook-save' }] });
     if (!r) return;
     const url = (r.values.url || '').trim(); const key = (r.values.key || '').trim() || (h ? h.key : '');
-    if (r.action === 'remove') { saveHook({}); toast('CodeGeek hook removed'); return; }
+    if (r.action === 'remove') { saveHook({}); toast('MusicMan hook removed'); return; }
     if (!validHookUrl(url)) { toast('Enter the https:// webhook address', { kind: 'err' }); return; }
     if (!key) { toast('Paste the routine key', { kind: 'err' }); return; }
     saveHook({ url, key });
     if (r.action === 'test') {
-      const res = await sendToCodeGeek({ test: true, source: 'bot-hooks-form', event: 'webhook.test', app: 'My Music', repo: 'addedlife/my-music', count: 0, ids: [] });
-      toast(res.ok ? 'CodeGeek accepted the test' : 'Test failed: ' + reasonWords(res.reason, res.status), { kind: res.ok ? '' : 'err', timeout: 5000 });
-    } else toast('CodeGeek hook saved on this device');
+      const res = await sendToMusicMan({ test: true, source: 'bot-hooks-form', event: 'webhook.test', app: 'MusicMan', repo: 'addedlife/my-music', count: 0, ids: [] });
+      toast(res.ok ? (res.unconfirmed ? 'Sent to MusicMan' : 'MusicMan accepted the test') : 'Test failed: ' + reasonWords(res.reason, res.status), { kind: res.ok ? '' : 'err', timeout: 5000 });
+    } else toast('MusicMan hook saved on this device');
   }
 
   // ---------- list ----------
@@ -229,7 +229,7 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
       '<span class="bl-ty ty-' + t.id + '" title="' + t.label + '">' + bicon(t.icon, 17) + '</span>' +
       '<div class="bl-row-body"><div class="bl-row-text" dir="auto">' + escapeHtml(open ? b.text : displayText(b)) + '</div>' +
       '<div class="bl-row-meta small muted">' + (seq && seq.open ? '#' + seq.open + ' open · ' : '') + 'no. ' + (seq ? seq.all : '') + ' · ' + escapeHtml(formatRel(b.createdAtMs)) + (b.context && b.context.screen ? ' · ' + escapeHtml(b.context.screen) : '') + '</div></div>' +
-      '<span class="bl-pills">' + (b.sentAtMs ? '<span class="bl-sent" title="Sent to CodeGeek">' + bicon('send', 12) + '</span>' : '') + (b.attachments && b.attachments.length ? '<span class="bl-sent" title="Screenshots">' + bicon('clip', 12) + b.attachments.length + '</span>' : '') +
+      '<span class="bl-pills">' + (b.sentAtMs ? '<span class="bl-sent" title="Sent to MusicMan">' + bicon('send', 12) + '</span>' : '') + (b.attachments && b.attachments.length ? '<span class="bl-sent" title="Screenshots">' + bicon('clip', 12) + b.attachments.length + '</span>' : '') +
       '<button class="bl-status s-' + st + '" data-act="status" data-testid="buglog-status" aria-label="Status: ' + statusOf(st).label + '">' + statusOf(st).label + '</button></span></div>';
     if (open) {
       h += '<div class="bl-detail">';
@@ -240,7 +240,7 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
       if (th.length) {
         h += '<div class="bl-notes" data-testid="buglog-notes">' + th.map(({ note, replies }) => noteHtml(note, false) + replies.map((r) => noteHtml(r, true)).join('')).join('') + '</div>';
       }
-      h += '<div class="bl-reply"><textarea class="field sm" rows="1" dir="auto" data-testid="buglog-note-text" placeholder="' + (st === 'resolved' ? 'Reply — this reopens the ticket' : 'Add a note for CodeGeek') + '"></textarea><button class="btn tonal sm" data-act="note" data-testid="buglog-note-add">' + (st === 'resolved' ? 'Reply & reopen' : 'Add note') + '</button></div>';
+      h += '<div class="bl-reply"><textarea class="field sm" rows="1" dir="auto" data-testid="buglog-note-text" placeholder="' + (st === 'resolved' ? 'Reply — this reopens the ticket' : 'Add a note for MusicMan') + '"></textarea><button class="btn tonal sm" data-act="note" data-testid="buglog-note-add">' + (st === 'resolved' ? 'Reply & reopen' : 'Add note') + '</button></div>';
       h += '<div class="bl-acts"><button class="btn ghost sm" data-act="copy">' + bicon('copy', 15) + 'Copy</button><button class="btn ghost sm" data-act="edit">' + icon('edit', 15) + 'Edit</button><button class="btn ghost sm" data-act="swap">' + bicon(b.type === 'bug' ? 'bulb' : 'bug', 15) + 'Make ' + (b.type === 'bug' ? 'improvement' : 'bug') + '</button>' +
         (st === 'unresolved' ? '<button class="btn ghost sm" data-act="sendone" data-testid="buglog-send-one">' + bicon('send', 15) + 'Send</button>' : '') + '<button class="btn danger-ghost sm" data-act="delete" data-testid="buglog-delete">' + icon('trash', 15) + 'Delete</button></div>';
       h += '</div>';
@@ -248,7 +248,7 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
     return h + '</article>';
   }
   function noteHtml(n, reply) {
-    const who = noteAuthor(n) === OWNER ? 'You' : 'CodeGeek';
+    const who = noteAuthor(n) === OWNER ? 'You' : 'MusicMan';
     return '<div class="bl-note' + (reply ? ' reply' : '') + ' by-' + noteAuthor(n) + '"><div class="small muted">' + who + (n.verifiedBy ? ' · verified: ' + escapeHtml(n.verifiedBy) : '') + ' · ' + escapeHtml(formatRel(noteKey(n))) + (noteKey(n) != null && !reply ? '' : '') + '</div><div dir="auto">' + escapeHtml(n.text) + '</div>' +
       (!reply && noteKey(n) != null ? '<button class="bl-rp small" data-act="replyto" data-at="' + noteKey(n) + '">' + bicon('reply', 12) + 'Reply</button>' : '') + '</div>';
   }
@@ -322,11 +322,11 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
     else if (act === 'attach') fileInput.click();
     else if (act === 'mic') toggleMic();
     else if (act === 'copylist') { const ok = await copyText(copyForTeam(store.bugs, { appVersion: version })); toast(ok ? 'List for the coding team copied (with ticket ids)' : 'Could not copy'); }
-    else if (act === 'send') { if (!getHook()) { const ok = await copyText(runBrief(store.bugs, { appVersion: version })); banner('No CodeGeek hook is set on this device, so the brief is on your clipboard: paste it into the CodeGeek chat. Set the hook in the ⌄ menu to send in one tap.', 'error'); if (!ok) toast('Could not copy'); return; } b.disabled = true; try { await sendTickets(null); } finally { b.disabled = false; } }
+    else if (act === 'send') { if (!getHook()) { const ok = await copyText(runBrief(store.bugs, { appVersion: version })); banner('No MusicMan hook is set on this device, so the brief is on your clipboard: paste it into the MusicMan chat. Set the hook in the ⌄ menu to send in one tap.', 'error'); if (!ok) toast('Could not copy'); return; } b.disabled = true; try { await sendTickets(null); } finally { b.disabled = false; } }
     else if (act === 'more') {
       menu(b, [
         { id: 'brief', label: 'Copy full run brief', icon: 'link' }, { id: 'list', label: 'Copy open list', icon: 'queue' }, { id: 'json', label: 'Download log (JSON)', icon: 'download' },
-        { id: 'sync', label: 'Sync now', icon: 'sync', testid: 'buglog-sync-now' }, { sep: true }, { id: 'hook', label: 'CodeGeek hook…', icon: 'settings', testid: 'buglog-hook' },
+        { id: 'sync', label: 'Sync now', icon: 'sync', testid: 'buglog-sync-now' }, { sep: true }, { id: 'hook', label: 'MusicMan hook…', icon: 'settings', testid: 'buglog-hook' },
       ], async (v) => {
         if (v === 'brief') toast((await copyText(runBrief(store.bugs, { appVersion: version }))) ? 'Run brief copied' : 'Could not copy');
         else if (v === 'list') toast((await copyText(copyForTeam(store.bugs, { appVersion: version }))) ? 'Open list copied' : 'Could not copy');

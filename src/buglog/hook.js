@@ -1,4 +1,4 @@
-// "Sender with a hook to CodeGeek" — same route as the Shamash buglog:
+// "Sender with a hook to MusicMan" — same route as the Shamash buglog:
 //   POST <routine webhook URL>   Authorization: Bearer <routine key>   JSON body { source, count, ids, ... }
 // Shamash keeps the URL + key server-side (it has a backend). This app has none and its code is public, so the
 // URL + key are runtime config pasted into THIS device's storage (never in the repo, never in the setup link).
@@ -23,7 +23,7 @@ export function pickOpen(bugs, ids) {
   return ids ? list.filter((b) => ids.includes(b.id)) : list.filter((b) => statusId(b) === 'unresolved');
 }
 
-/** Tagged so CodeGeek knows it is the my-music app, not Shamash. */
+/** Tagged so MusicMan knows it is the my-music app, not Shamash. */
 export function buildPayload(bugs, { ids = null, appVersion = '', logFileId = '' } = {}) {
   const picked = pickOpen(bugs, ids);
   return {
@@ -35,15 +35,15 @@ export function buildPayload(bugs, { ids = null, appVersion = '', logFileId = ''
 }
 
 const REASON_WORDS = {
-  not_configured: 'the CodeGeek hook is not set up on this device (log ⋯ menu → CodeGeek hook)',
-  bad_key: 'the routine refused the hook key — paste it again in the CodeGeek hook settings',
-  not_found: 'the hook address was not found — check it in the CodeGeek hook settings',
+  not_configured: 'the MusicMan hook is not set up on this device (log ⋯ menu → MusicMan hook)',
+  bad_key: 'the routine refused the hook key — paste it again in the MusicMan hook settings',
+  not_found: 'the hook address was not found — check it in the MusicMan hook settings',
   paused: 'the routine is paused',
-  rate_limited: 'CodeGeek is busy right now',
-  timeout: 'CodeGeek did not answer in time',
-  unreachable: 'CodeGeek could not be reached (offline, or the hook blocks browsers)',
+  rate_limited: 'MusicMan is busy right now',
+  timeout: 'MusicMan did not answer in time',
+  unreachable: 'MusicMan could not be reached (offline, or the hook blocks browsers)',
   offline: 'this device is offline',
-  failed: 'CodeGeek turned it down',
+  failed: 'MusicMan turned it down',
 };
 export const reasonWords = (reason, status) => { const w = REASON_WORDS[reason] || REASON_WORDS.failed; return reason === 'failed' && status ? w + ' (HTTP ' + status + ')' : w; };
 
@@ -56,14 +56,22 @@ export function classify(status) {
   return { ok: false, reason: 'failed' };
 }
 
-/** One try, no retry — a retried webhook is a second run. Never logs the URL or key. */
-export async function sendToCodeGeek(payload, { hook = getHook(), fetchImpl = globalThis.fetch, timeoutMs = 15000, online = () => globalThis.navigator ? navigator.onLine !== false : true } = {}) {
+/** One try, no retry — a retried webhook is a second run. Never logs the URL or key.
+ *  Resolves { ok, status, unconfirmed? }: unconfirmed = the browser could not read the reply (see the catch below). */
+export async function sendToMusicMan(payload, { hook = getHook(), fetchImpl = globalThis.fetch, timeoutMs = 15000, online = () => globalThis.navigator ? navigator.onLine !== false : true } = {}) {
   if (!hook) return { ok: false, reason: 'not_configured' };
   if (!online()) return { ok: false, reason: 'offline' };
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(hook.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + hook.key }, body: JSON.stringify(payload), signal: ctl.signal, referrerPolicy: 'no-referrer', credentials: 'omit' });
     return { status: res.status, ...classify(res.status) };
-  } catch (e) { return { ok: false, status: 0, reason: e && e.name === 'AbortError' ? 'timeout' : 'unreachable' }; }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return { ok: false, status: 0, reason: 'timeout' };
+    // The webhook answers the browser's preflight but its POST reply carries no Access-Control-Allow-Origin header, so the
+    // browser delivers the request and then refuses to let the page read the answer: fetch throws a TypeError. While we are
+    // online that means "sent, answer unreadable", NOT "failed": count it as sent and never queue a retry (a retry is a second run).
+    if (online()) return { ok: true, status: 0, unconfirmed: true };
+    return { ok: false, status: 0, reason: 'offline' };
+  }
   finally { clearTimeout(timer); }
 }

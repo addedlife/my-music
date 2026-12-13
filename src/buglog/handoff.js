@@ -1,9 +1,9 @@
-// Hand-off text a human (or CodeGeek) gets: the open list and the full run brief.
+// Hand-off text a human (or MusicMan) gets: the open list and the full run brief.
 // Convention from Shamash: EVERY line carries its ticket id, so nobody has to re-fetch the queue to learn which is which.
 import { typeOf, statusId } from './model.js';
 import { awaitingCoder } from './notes.js';
 
-export const APP_NAME = 'My Music';
+export const APP_NAME = 'MusicMan';
 export const REPO = 'addedlife/my-music';
 const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const openOf = (bugs) => (Array.isArray(bugs) ? bugs : []).filter((b) => statusId(b) === 'unresolved');

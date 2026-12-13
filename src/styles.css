@@ -321,7 +321,7 @@ textarea.field{padding:12px;height:auto}
 .stat-grid{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
 .m-grid .panel,.o-grid .panel{align-self:start}
 
-/* CodeGeek review pass */
+/* MusicMan review pass */
 [hidden]{display:none!important}
 .pills{overflow:visible;align-items:center}
 .pills-q{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;padding-bottom:2px}
@@ -402,9 +402,7 @@ textarea.field{padding:12px;height:auto}
 .ver.has-update{color:var(--txt)}
 .ver-new{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--acc)}
 .ver.fresh{color:var(--acc)}
-.ver-top{display:none;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);height:36px;color:var(--txt)}
 @keyframes verPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--acc) 55%,transparent)}100%{box-shadow:0 0 0 9px transparent}}
-@media (max-width:899px){.ver-top{display:inline-flex}}
 .upd{position:fixed;z-index:58;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 20px));display:flex;flex-direction:column;gap:8px;padding:6px 6px 6px 14px;border-radius:999px;background:var(--glass);backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);border:1px solid var(--line);box-shadow:var(--shadow);animation:updIn .32s var(--ease) both}
 .upd.open{border-radius:20px;padding:8px 8px 12px 14px}
 .upd-row{display:flex;align-items:center;gap:10px;min-width:0}
@@ -427,3 +425,5 @@ textarea.field{padding:12px;height:auto}
 .wn-links{display:flex;gap:14px}
 .linkbtn{color:var(--acc);font-weight:650;font-size:12.5px}
 .wn{max-height:58vh;overflow-y:auto;padding-right:2px}
+.tab{position:relative}.tab-dot{position:absolute;top:6px;left:calc(50% + 6px);width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--bg2);animation:verPulse 2s ease-out infinite}.tab-dot[hidden]{display:none}
+@media (min-width:900px){.tab-dot{top:14px;left:34px}}

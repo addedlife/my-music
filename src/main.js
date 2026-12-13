@@ -180,10 +180,10 @@ A.importState = async (file) => {
 // ---------- shell ----------
 function renderShell() {
   $('#app').innerHTML = '<div class="app">' +
-    '<nav class="nav" aria-label="Main"><div class="brand"><span class="logo"><img src="./icon-192.png" alt=""></span><span>My Music</span></div>' +
-    TABS.map(([id, l, ic]) => '<button class="tab" data-tab="' + id + '" data-testid="tab-' + id + '">' + icon(ic, 22) + '<span>' + l + '</span></button>').join('') +
+    '<nav class="nav" aria-label="Main"><div class="brand"><span class="logo"><img src="./icon-192.png" alt=""></span><span>MusicMan</span></div>' +
+    TABS.map(([id, l, ic]) => '<button class="tab" data-tab="' + id + '" data-testid="tab-' + id + '">' + icon(ic, 22) + '<span>' + l + '</span>' + (id === 'offline' ? '<i class="tab-dot" data-ver-dot data-testid="update-dot" hidden></i>' : '') + '</button>').join('') +
     '<div class="nav-foot">' + versionLabelHtml() + '<span class="nav-note" data-testid="mode-note">' + (DEMO ? 'Demo library' : 'Private · Google Drive') + '</span></div></nav>' +
-    '<main class="main"><div id="banner"></div><div class="top-actions">' + versionLabelHtml('version-label-top', 'ver-top') + '<button class="ic glass" data-testid="theme-toggle" aria-label="Toggle light or dark theme">' + icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun', 19) + '</button></div><div id="view" class="view"></div></main>' +
+    '<main class="main"><div id="banner"></div><div class="top-actions"><button class="ic glass" data-testid="theme-toggle" aria-label="Toggle light or dark theme">' + icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun', 19) + '</button></div><div id="view" class="view"></div></main>' +
     '<div id="mini" class="mini"></div></div><div id="sheet" class="sheet" hidden></div>';
   $('.nav').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) ctx.nav(b.dataset.tab); });
   $('[data-testid="theme-toggle"]').onclick = (e) => {

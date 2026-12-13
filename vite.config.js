@@ -31,11 +31,9 @@ function swPrecache() {
   };
 }
 
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-
 export default defineConfig({
   base: './',
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   plugins: [swPrecache()],
   build: { target: 'es2020', sourcemap: false },
   test: { include: ['tests/unit/**/*.test.js'], environment: 'node' },

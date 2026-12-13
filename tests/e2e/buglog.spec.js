@@ -146,35 +146,35 @@ test('offline: entries queue locally, then merge into the Drive log when back on
   await expect(page.getByTestId('buglog-row')).toHaveCount(1);
 });
 
-test('send to CodeGeek: hook is runtime config, tagged my-music, falls back to a copied brief', async ({ page }) => {
+test('send to MusicMan: hook is runtime config, tagged my-music, falls back to a copied brief', async ({ page }) => {
   await boot(page, { play: false });
   const calls = [];
   let status = 200;
-  await page.route('https://codegeek-hook.test/**', async (route) => {
+  await page.route('https://musicman-hook.test/**', async (route) => {
     const req = route.request();
     calls.push({ method: req.method(), auth: req.headers()['authorization'], body: req.postDataJSON() });
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST' } });
     return route.fulfill({ status, headers: { 'access-control-allow-origin': '*' }, body: '{}' });
   });
   await open(page);
-  await add(page, 'Needs a fix from CodeGeek');
+  await add(page, 'Needs a fix from MusicMan');
   // no hook yet: the brief is copied instead
   await page.getByTestId('buglog-send').click();
-  await expect(page.locator('.bl-banner')).toContainText('No CodeGeek hook');
-  expect(await clip(page)).toContain('Needs a fix from CodeGeek');
+  await expect(page.locator('.bl-banner')).toContainText('No MusicMan hook');
+  expect(await clip(page)).toContain('Needs a fix from MusicMan');
   // set the hook
   await page.getByTestId('buglog-more').click(); await page.getByTestId('buglog-hook').click();
   await page.getByTestId('hook-url').fill('http://insecure.test/x'); await page.getByTestId('hook-key').fill('super-secret-key-9999'); await page.getByTestId('hook-save').click();
   await expect(page.getByTestId('toast').last()).toContainText('https://'); // http is refused
   await page.getByTestId('hook-modal').waitFor({ state: 'detached' }).catch(() => {});
   await page.getByTestId('buglog-more').click(); await page.getByTestId('buglog-hook').click();
-  await page.getByTestId('hook-url').fill('https://codegeek-hook.test/run'); await page.getByTestId('hook-key').fill('super-secret-key-9999'); await page.getByTestId('hook-save').click();
+  await page.getByTestId('hook-url').fill('https://musicman-hook.test/run'); await page.getByTestId('hook-key').fill('super-secret-key-9999'); await page.getByTestId('hook-save').click();
   await page.getByTestId('buglog-send').click();
-  await expect(page.locator('.bl-banner')).toContainText('CodeGeek started on 1 ticket');
+  await expect(page.locator('.bl-banner')).toContainText('MusicMan started on 1 ticket');
   const post = calls.find((c) => c.method === 'POST');
   expect(post.auth).toBe('Bearer super-secret-key-9999');
   expect(post.body).toMatchObject({ source: 'my-music', repo: 'addedlife/my-music', count: 1, event: 'buglog.run' });
-  expect(post.body.tickets[0].text).toBe('Needs a fix from CodeGeek');
+  expect(post.body.tickets[0].text).toBe('Needs a fix from MusicMan');
   expect(JSON.stringify(post.body)).not.toContain('super-secret');
   await expect(page.getByTestId('buglog-row').first().locator('.bl-sent').first()).toBeVisible();
   // send-now from the composer, then the box clears itself
@@ -190,6 +190,29 @@ test('send to CodeGeek: hook is runtime config, tagged my-music, falls back to a
   // the key lives only in this device's storage: not in the page URL or visible text
   expect(page.url()).not.toContain('super-secret');
   expect(await page.locator('body').innerText()).not.toContain('super-secret');
+});
+
+test('send to MusicMan: reply the browser cannot read (no CORS header on the POST) counts as sent, with no retry', async ({ page }) => {
+  await boot(page, { play: false });
+  const posts = [];
+  await page.route('https://musicman-hook.test/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST' } });
+    posts.push(req.postDataJSON());
+    return route.abort('failed'); // the server got it (recorded above) but the page can't read the reply: fetch rejects with a TypeError, exactly like a reply without Access-Control-Allow-Origin
+  });
+  await open(page);
+  await add(page, 'Delivered but unreadable');
+  await page.getByTestId('buglog-more').click(); await page.getByTestId('buglog-hook').click();
+  await page.getByTestId('hook-url').fill('https://musicman-hook.test/run'); await page.getByTestId('hook-key').fill('k-9999'); await page.getByTestId('hook-save').click();
+  await page.getByTestId('buglog-send').click();
+  await expect(page.locator('.bl-banner')).toContainText('Sent to MusicMan on 1 ticket');
+  await expect(page.locator('.bl-banner')).not.toContainText('did not start');
+  await expect(page.getByTestId('buglog-row').first().locator('.bl-sent').first()).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));   // the old code queued a retry here: a second run
+  await page.waitForTimeout(600);
+  expect(posts.length).toBe(1);
+  errors = errors.filter((e) => !/ERR_FAILED/.test(e)); // the aborted reply is this test's own doing
 });
 
 test('screenshots attach, show a thumbnail, and are listed on the entry', async ({ page }) => {

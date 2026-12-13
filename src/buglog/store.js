@@ -42,8 +42,8 @@ export function mergeLogs(a, b) {
 
 export function toRemote(log, { appVersion = '' } = {}) {
   return {
-    schema: SCHEMA, app: 'My Music', repo: 'addedlife/my-music', appVersion, updatedAtMs: Date.now(),
-    howToUse: 'Tickets filed in the My Music app. To answer: append to a ticket\'s notes ({at, atMs, text}) and set updatedAtMs to now. To close: add a note, set status "resolved", verifiedBy, verifiedAtMs and updatedAtMs. Never replace the notes array.',
+    schema: SCHEMA, app: 'MusicMan', repo: 'addedlife/my-music', appVersion, updatedAtMs: Date.now(),
+    howToUse: 'Tickets filed in the MusicMan app. To answer: append to a ticket\'s notes ({at, atMs, text}) and set updatedAtMs to now. To close: add a note, set status "resolved", verifiedBy, verifiedAtMs and updatedAtMs. Never replace the notes array.',
     bugs: log.bugs, deleted: log.deleted || {},
   };
 }

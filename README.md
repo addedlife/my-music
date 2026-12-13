@@ -1,4 +1,4 @@
-# My Music — private Google Drive offline player (PWA)
+# MusicMan — private Google Drive offline player (PWA)
 
 Vite + vanilla ES modules. No server, no analytics; nothing loads until you sign in with Google.
 
@@ -22,3 +22,10 @@ is honoured when present (tracks sharing an artId share one cover) but is never 
 ## Metrics
 Metrics are computed on the device from the synced play/skip/rating state (src/library/metrics.js): listening time (week, 30 days, 14-day trend),
 rising songs, most played, most skipped and skip rate, never played, top rated vs unrated, recently played. Rows play on tap; "See all" opens the full list.
+
+## Shipping a release (version, What's new, update button)
+1. Bump `APP_VERSION` in `src/version.js` and `package.json`, and add an entry at the top of `src/changelog.js` (plain words, what is different on screen).
+2. `npm test`, `npm run build`, `npx playwright test`.
+3. Commit, push `main`, copy `dist/` to the `gh-pages` branch.
+
+The build writes `version.json` (version + that entry's notes) and stamps `sw.js` with a content hash. Every open copy polls `version.json` on launch, when you come back to it and every 15 minutes; a newer version shows the **Update** pill (with What's new), and the version label in the menu keeps a dot until you update. A new service worker takes over immediately and reloads any copy too old to show the pill. Icons come from the MusicMan avatar via `python3 scripts/make-icons-from-avatar.py avatar.jpg public/`.

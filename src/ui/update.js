@@ -19,7 +19,7 @@ const notesList = (notes) => '<ul class="wn-list">' + notes.map((n) => '<li>' + 
 
 export function versionLabelHtml(testid = 'version-label', cls = '') {
   const p = pendingUpdateInfo();
-  return '<button class="ver ' + cls + (justUpdated ? ' fresh' : '') + '" data-testid="' + testid + '" data-ver-open title="' + escapeHtml(p ? 'Version ' + p.version + ' is ready — what\'s new' : justUpdated ? 'Just updated to v' + APP_VERSION + ' — what\'s new' : 'My Music v' + APP_VERSION + ' — what\'s new') + '">' +
+  return '<button class="ver ' + cls + (justUpdated ? ' fresh' : '') + '" data-testid="' + testid + '" data-ver-open title="' + escapeHtml(p ? 'Version ' + p.version + ' is ready — what\'s new' : justUpdated ? 'Just updated to v' + APP_VERSION + ' — what\'s new' : 'MusicMan v' + APP_VERSION + ' — what\'s new') + '">' +
     '<span class="ver-dot" data-ver-dot' + (p ? '' : ' hidden') + '></span><span class="ver-n">v' + APP_VERSION + '</span>' + (justUpdated ? '<span class="ver-new">Updated</span>' : '') + '</button>';
 }
 
