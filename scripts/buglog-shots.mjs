@@ -17,8 +17,13 @@ for (const [name, width, height, touch] of sizes) {
   await page.getByTestId('tab-playlists').click(); await page.waitForTimeout(300);
   await page.screenshot({ path: out + '/' + name + '-playlists-fab.png' });
   await page.getByTestId('tab-library').click();
+  await page.getByTestId('mini-open').click(); await page.waitForTimeout(600);
+  await page.screenshot({ path: out + '/' + name + '-nowplaying-fab.png' });
+  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  if (await page.getByTestId('now-playing').isVisible().catch(() => false)) { await page.getByTestId('np-close').click().catch(() => {}); await page.waitForTimeout(500); }
   await page.getByTestId('buglog-fab').click();
   await page.getByTestId('buglog-text').fill('The lock screen shows the wrong song after skipping twice.');
+  await page.waitForTimeout(500);
   await page.screenshot({ path: out + '/' + name + '-sheet-compose.png' });
   
   await page.getByTestId('buglog-add').click();
@@ -26,7 +31,7 @@ for (const [name, width, height, touch] of sizes) {
   await page.getByTestId('buglog-text').fill('Add a sleep timer button on the lock screen.');
   await page.getByTestId('buglog-add').click();
   await page.getByTestId('buglog-row').first().locator('[data-act=toggle]').click();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(3200);
   await page.screenshot({ path: out + '/' + name + '-sheet-list.png' });
   await ctx.close();
 }
