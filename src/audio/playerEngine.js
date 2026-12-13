@@ -9,9 +9,9 @@ export const SLEEP_OPTIONS = [
 function shuffleArr(a) { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; }
 
 export class PlayerEngine extends EventTarget {
-  constructor({ getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, getArtwork, onError }) {
+  constructor({ getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onSessionListen, onDuration, artworkUrl, getArtwork, onError }) {
     super();
-    Object.assign(this, { getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, getArtwork, onError });
+    Object.assign(this, { getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onSessionListen, onDuration, artworkUrl, getArtwork, onError });
     // ONE persistent <audio> element for the whole app lifetime.
     const a = document.createElement('audio');
     a.id = 'dmp-audio'; a.preload = 'auto'; a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', '');
@@ -145,6 +145,9 @@ export class PlayerEngine extends EventTarget {
     if (!this.current) return;
     const d = this.current.session.takeUncommittedListen();
     if (d > 0) this.onListen && this.onListen(this.current.id, d);
+    // The play event keeps growing with the session, so history holds the whole session's listen time.
+    const s = this.current.session;
+    if (s.eventId && this.onSessionListen) this.onSessionListen(s.eventId, s.wall);
   }
 
   loadIndex(i, reason = 'change', { autoplay = true } = {}) {
@@ -224,7 +227,7 @@ export class PlayerEngine extends EventTarget {
     if (!a.paused && !a.seeking) { const rate = a.playbackRate || 1; const md = listenDelta(this.current.lastTime, t, rate); this.current.session.addListened(md, wallDelta(md, rate)); }
     this.current.lastTime = t;
     const s = this.current.session;
-    if (s.shouldCountPlay()) { s.markCounted(); this.commitListen(); this.onPlay && this.onPlay(this.current.id, s.wall); }
+    if (s.shouldCountPlay()) { s.markCounted(); this.commitListen(); if (this.onPlay) s.eventId = this.onPlay(this.current.id, s.wall) || null; }
     if (a.duration > 0 && t / a.duration >= 0.7 && this.repeat !== 'one') this.prefetch();
     this.emitTime();
   }

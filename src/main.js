@@ -208,7 +208,7 @@ A.exportState = () => {
 A.importState = async (file) => {
   try {
     const obj = C.sanitizeState(JSON.parse(await file.text()));
-    store.replaceState(C.mergePlayerState(store.state, obj));
+    const merged = C.mergePlayerState(store.state, obj); C.reconcileHistoryListen(merged); store.replaceState(merged);
     store.emit('dirty');
     toast('Backup imported and merged');
   } catch (e) { toast('That file is not a valid backup', { kind: 'err' }); }
@@ -255,6 +255,7 @@ async function boot() {
   store.deviceId = deviceId || (crypto.randomUUID ? crypto.randomUUID() : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
   if (!deviceId) idb.metaSet('deviceId', store.deviceId);
   if (state) { try { store.state = C.sanitizeState(state); } catch {} }
+  C.reconcileHistoryListen(store.state); // history from older versions only kept the first ~30 s of each play
   store.indexMeta = indexMeta || null;
   store.offline = new Set(pinned || []);
   await edits.init();
@@ -265,7 +266,8 @@ async function boot() {
   ctx.engine = new PlayerEngine({
     getTrack: (id) => store.byId.get(id),
     resolveBlob, isCached: (id) => idb.hasCached(id), artworkUrl, getArtwork: (t) => art.mediaArtwork(t),
-    onPlay: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'play', listenSec: listened })),
+    onPlay: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'play', listenSec: listened })).id,
+    onSessionListen: (eventId, sec) => { if (store.mutate((s) => C.updateEventListen(s, eventId, sec), { sync: false })) store.emit('dirty'); },
     onSkip: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'skip', listenSec: listened })),
     onListen: (id, sec) => store.mutate((s) => C.addListen(s, id, store.deviceId, sec), { sync: false }),
     onDuration: (id, d) => { const t = store.byId.get(id); if (t && !t.durationSec && Number.isFinite(d)) { t.durationSec = Math.round(d); t.durationText = Math.floor(d / 60) + ':' + String(Math.round(d % 60)).padStart(2, '0'); } },

@@ -68,6 +68,36 @@ export function recordEvent(state, { trackId, deviceId, type, at = Date.now(), i
   return ev;
 }
 
+// Raise a history event's listen time (never lowers it). Returns true when it changed.
+export function updateEventListen(state, eventId, listenSec) {
+  const ev = (state.recentHistory || []).find((e) => e && e.id === eventId);
+  const v = Math.round(Number(listenSec) || 0);
+  if (!ev || v <= (ev.listenSec || 0)) return false;
+  ev.listenSec = v;
+  return true;
+}
+
+// One-time repair for history written before events kept the whole session's listen time: such an event only
+// holds the ~30 s up to the play threshold. For each song, time counted in the per-song totals but missing from
+// its history is added to that song's newest play (or skip) event. Running it again finds nothing missing.
+export function reconcileHistoryListen(state) {
+  const hist = state.recentHistory || [];
+  let fixed = 0;
+  for (const [trackId, t] of Object.entries(state.tracks || {})) {
+    let total = 0;
+    for (const d of Object.values((t && t.byDevice) || {})) total += (d && d.listenSec) || 0;
+    const evs = hist.filter((e) => e && e.trackId === trackId && (e.type === 'play' || e.type === 'skip'));
+    if (!evs.length) continue;
+    const inHistory = evs.reduce((a, e) => a + (e.listenSec || 0), 0);
+    const missing = Math.round(total - inHistory);
+    if (missing < 2) continue; // rounding only
+    const newest = evs.filter((e) => e.type === 'play').sort((a, b) => b.at - a.at)[0] || evs.slice().sort((a, b) => b.at - a.at)[0];
+    newest.listenSec = Math.round((newest.listenSec || 0) + (total - inHistory));
+    fixed++;
+  }
+  return fixed;
+}
+
 export function createPlaylist(state, name, now = Date.now(), id) {
   const pid = id || 'pl_' + now.toString(36) + '_' + Math.random().toString(36).slice(2, 8);
   state.playlists[pid] = { id: pid, name: String(name || 'New Playlist').trim() || 'New Playlist', trackIds: [], createdAt: now, updatedAt: now, deletedAt: 0 };
@@ -187,7 +217,13 @@ export function mergePlaylist(a, b) {
 
 export function mergeHistory(a, b) {
   const map = new Map();
-  for (const ev of [...(a || []), ...(b || [])]) if (ev && ev.id && !map.has(ev.id)) map.set(ev.id, ev);
+  for (const ev of [...(a || []), ...(b || [])]) {
+    if (!ev || !ev.id) continue;
+    const prev = map.get(ev.id);
+    // Same event seen twice: its listen time only ever grows, so keep the larger value (devices converge).
+    if (!prev) map.set(ev.id, ev);
+    else if ((ev.listenSec || 0) > (prev.listenSec || 0)) map.set(ev.id, { ...prev, listenSec: ev.listenSec });
+  }
   return [...map.values()]
     .sort((x, y) => (y.at || 0) - (x.at || 0) || (x.id < y.id ? 1 : x.id > y.id ? -1 : 0))
     .slice(0, HISTORY_CAP);

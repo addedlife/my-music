@@ -1,5 +1,5 @@
 import * as idb from '../storage/idb.js';
-import { mergePlayerState, sanitizeState } from '../state/crdt.js';
+import { mergePlayerState, sanitizeState, reconcileHistoryListen } from '../state/crdt.js';
 import { trackFromDriveFile, mergeExtraTracks } from '../drive/adapter.js';
 
 export class SyncManager extends EventTarget {
@@ -36,7 +36,7 @@ export class SyncManager extends EventTarget {
     const meta = await this.adapter.getStateMeta();
     if (!meta) return null;
     const remote = sanitizeState(await this.adapter.readState(meta.id));
-    this.store.replaceState(mergePlayerState(this.store.state, remote));
+    const merged = mergePlayerState(this.store.state, remote); reconcileHistoryListen(merged); this.store.replaceState(merged);
     this.lastPulledModifiedTime = meta.modifiedTime || '';
     await idb.metaSet('lastPulledModifiedTime', this.lastPulledModifiedTime);
     return meta;

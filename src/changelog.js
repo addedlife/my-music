@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.5.1',
+    notes: [
+      'Listening time on Metrics now agrees. This week and the last 30 days count the whole time you listened to each song, not just the first half minute.',
+      'Past listening is corrected once, so the week and month numbers match the total at the top.',
+    ],
+  },
+  {
     version: '2.5.0',
     notes: [
       'Drive thumbnails. Once editing is allowed, the app puts each song cover on its file in Google Drive, so Drive shows the cover too.',
