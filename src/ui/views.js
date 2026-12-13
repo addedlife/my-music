@@ -1,6 +1,7 @@
 import { icon } from './icons.js';
 import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, modal, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
-import { VirtualList, trackRowHtml, bindRowActions } from './trackList.js';
+import { VirtualList, trackRowHtml, bindRowActions, ROW_H } from './trackList.js';
+import { createIndexRail } from './indexRail.js';
 import { escapeHtml, formatLongDuration, formatDuration, shortModel } from '../utils/normalize.js';
 import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, SMART_VIEWS, smartViewTracks, styleKeywords } from '../library/query.js';
 import { livePlaylists, getTrackStats } from '../state/crdt.js';
@@ -9,7 +10,8 @@ import * as idb from '../storage/idb.js';
 import { APP_VERSION, releaseLabel } from '../version.js';
 
 // ---------------- shared track list view ----------------
-function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '' }) {
+function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '', rail = null }) {
+  // rail: { mode(): 'letters' | 'scrub', label(track): string } puts the fast-scroll strip on the right.
   root.innerHTML = '<div class="scroller" data-testid="view-scroller"><header class="vhead">' +
     (back ? '<button class="back" data-testid="back">' + icon('chevronLeft', 20) + '<span>Playlists</span></button>' : '') +
     '<div class="title-row"><h1 dir="auto" data-testid="view-title">' + escapeHtml(title) + '</h1><span class="count" data-testid="count"></span></div>' + headerExtra + '</header>' +
@@ -20,9 +22,11 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
   let items = [];
   const vl = new VirtualList({ scroller, host, renderRow: (t, i) => trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length }) });
   bindRowActions(host, ctx, () => items, { onRemove, onMove });
+  const az = rail ? createIndexRail({ root, scroller, host, rowHeight: ROW_H, getItems: () => items, isActive: () => true, mode: rail.mode, labelFor: rail.label }) : null;
   const update = () => {
     items = getTracks();
     vl.setItems(items);
+    if (az) az.update();
     $('[data-testid="count"]', root).textContent = items.length + (items.length === 1 ? ' song' : ' songs');
     const em = $('.empty', root); em.hidden = items.length > 0; if (!em.hidden) em.innerHTML = typeof emptyHtml === 'function' ? emptyHtml() : emptyHtml;
     $('.list-actions', root).classList.toggle('dim', items.length === 0);
@@ -34,10 +38,20 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
     if (b.dataset.la === 'shuffle') ctx.engine.playList(ids, 0, { shuffle: true });
   });
   if (back) $('[data-testid="back"]', root).onclick = () => ctx.nav('playlists');
-  return { update, refreshRows: () => vl.refresh(), destroy: () => vl.destroy(), scroller };
+  return { update, refreshRows: () => vl.refresh(), destroy: () => { if (az) az.destroy(); vl.destroy(); }, scroller };
 }
 
 // ---------------- Library ----------------
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// What the bubble says while you drag the strip under a non-title sort.
+function scrubLabel(ctx, sort, t) {
+  if (!t) return '';
+  if (sort === 'newest' || sort === 'oldest') { const m = /^(\d{4})-(\d{2})/.exec(String(t.created || '')); return m ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : ''; }
+  if (sort === 'rating') { const r = ctx.store.stats(t.fileId).rating; return r ? r + '\u2605' : 'Unrated'; }
+  if (sort === 'plays') { const p = ctx.store.stats(t.fileId).plays; return p + (p === 1 ? ' play' : ' plays'); }
+  if (sort === 'duration') return t.durationText || '';
+  return '';
+}
 export function libraryView(ctx, root) {
   const ui = ctx.ui.library;
   const pills = () => {
@@ -52,7 +66,7 @@ export function libraryView(ctx, root) {
   };
   const header = '<div class="search"><span class="s-ic">' + icon('search', 18) + '</span><input type="search" dir="auto" autocomplete="off" spellcheck="false" placeholder="Search songs, lyrics, styles" aria-label="Search" data-testid="search-input" value="' + escapeHtml(ui.query) + '"><button class="s-clear" data-testid="search-clear" aria-label="Clear search"' + (ui.query ? '' : ' hidden') + '>' + icon('x', 14) + '</button></div><div class="pills" data-testid="pills"></div>';
   const v = listView(ctx, root, {
-    title: 'Library', headerExtra: header,
+    title: 'Library', headerExtra: header, rail: { mode: () => (ui.sort === 'title' ? 'letters' : 'scrub'), label: (t) => scrubLabel(ctx, ui.sort, t) },
     actionsHtml: '<button class="btn tonal sm" data-testid="download-view" title="Save the songs shown here for offline">' + icon('download', 16) + 'Download</button>',
     getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks),
     emptyHtml: () => ctx.store.tracks.length ? '<div class="empty-ic">' + icon('search', 28) + '</div><h3>No matches</h3><p>Try a different word or clear your filters.</p><button class="btn tonal sm" data-testid="clear-filters">Clear search & filters</button>' : emptyLibraryHtml(ctx),

@@ -6,6 +6,15 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.3.0',
+    notes: [
+      'New side strip on the Library list. Drag your finger down the right edge to fly through your songs, with a big bubble showing where you are.',
+      'Sorted by Title, the strip is an A to Z index (# for numbers and symbols, and an alef for Hebrew titles). Tap or drag a letter to jump there.',
+      'On the other sorts the same strip scrubs the whole list, and the bubble tells you the month, rating, play count or length you are passing.',
+      'The strip hides itself on short lists and fits phone, iPad and desktop screens.',
+    ],
+  },
+  {
     version: '2.2.0',
     notes: [
       'The app is now MusicMan, with a new icon. A home-screen icon you already added keeps its old name and picture until you add it again.',

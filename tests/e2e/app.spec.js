@@ -574,3 +574,32 @@ test('a replaced Drive file is noticed: stale offline copy refreshes on next pla
   await expect.poll(async () => (await pinnedRec(page, 'demo-002')).srcSize, { timeout: 10000 }).toBe(base + 1554);
   expect(await page.evaluate(() => [window.__dmp.store.stale.size, window.__dmp.store.offline.has('demo-002')])).toEqual([0, true]);
 });
+
+test('side rail: a fast-scroll strip by default, A-Z letters under Title with a bubble', async ({ page }) => {
+  await boot(page);
+  const rail = page.getByTestId('az-rail'); const bubble = page.getByTestId('az-bubble');
+  const scroller = page.getByTestId('view-scroller');
+  await expect(rail).toBeVisible();
+  await expect(rail).toHaveClass(/scrub/);                       // default sort is Newest: plain strip
+  let box = await rail.boundingBox(); let x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + box.height - 3); await page.mouse.down();
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveText(/^[A-Z][a-z]{2} \d{4}$/);       // month and year of the song under your finger
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await page.mouse.up(); await expect(bubble).toBeHidden();
+  await page.getByTestId('sort-btn').click(); await page.getByTestId('sort-title').click();
+  await expect(rail).not.toHaveClass(/scrub/);
+  await expect(rail.locator('[data-l="#"]')).toBeVisible();
+  await scroller.evaluate((el) => { el.scrollTop = 0; });
+  box = await rail.boundingBox(); x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + box.height - 3); await page.mouse.down();
+  const last = await rail.locator('[data-l]').last().getAttribute('data-l');
+  await expect(bubble).toHaveText(last);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await page.mouse.move(x, box.y + 3, { steps: 6 });
+  await expect(bubble).toHaveText('#');
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.mouse.up(); await expect(bubble).toBeHidden();
+  await page.getByTestId('search-input').fill('harbor');
+  await expect(rail).toBeHidden();                                // a short result list needs no rail
+});
