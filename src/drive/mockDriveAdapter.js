@@ -1,5 +1,6 @@
 import { makeToneWav } from './wav.js';
-import { abortableSleep } from './adapter.js';
+import { abortableSleep, EditAccessError } from './adapter.js';
+import { writeTag } from '../edit/id3tag.js';
 import { formatDuration } from '../utils/normalize.js';
 
 // Demo adapter (?demo=1): 30 synthetic tracks, synthetic tones. Zero real user data.
@@ -68,6 +69,20 @@ async function coverTag(c) {
 // demo-001..: covers 0,1,2 repeat across tracks; every fourth track has none (so the fallback tile is exercised)
 export const demoCoverIndex = (fileId) => { const n = (parseInt(String(fileId).replace(/\D/g, ''), 10) || 1) - 1; return n % 4 === 3 ? -1 : n % 4; };
 
+// A small, valid, tagged demo MP3 (silent MPEG frames + v2.3 tag with a cover and TXXX frames),
+// so the demo edit flow runs the real tag writer end to end.
+function rawFrame(id, data) { const n = data.length; return [...id].map((c) => c.charCodeAt(0)).concat([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255, 0, 0], [...data]); }
+const latin = (s) => [...s].map((c) => c.charCodeAt(0));
+export function demoMp3(track, { png: pngBytes, noCover } = {}) {
+  const frame = new Uint8Array(417); frame.set([0xff, 0xfb, 0x90, 0x64]);
+  const audio = new Uint8Array(417 * 40); for (let i = 0; i < 40; i++) audio.set(frame, i * 417);
+  const png = pngBytes ? [...pngBytes] : [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8];
+  const body = [...(noCover ? [] : rawFrame('APIC', [0, ...latin('image/png'), 0, 3, 0, ...png])), ...rawFrame('TXXX', [0, ...latin('Model'), 0, ...latin(track.model || '')]), ...rawFrame('TDRC', [0, ...latin('2026')])];
+  const n = body.length;
+  const base = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, (n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127, ...body, ...audio]);
+  return writeTag(base, { text: { TIT2: track.title, TPE1: 'Demo Artist', TPE2: 'Demo Artist', TALB: 'Demo Album', TCON: track.style || '' }, txxx: { Style: track.style || '', Instrumental: track.instrumental ? 'Yes' : 'No' }, lyrics: track.lyrics || '' });
+}
+
 const STATE_KEY = 'dmp-mock-drive:player-state';
 const EXTRA_KEY = 'dmp-mock-drive:library-extra';
 
@@ -77,6 +92,9 @@ export class MockDriveAdapter extends EventTarget {
     this.real = real; // ?demo=real: local-only fixture mode; index + audio are fetched from ./__real__/ (never shipped)
     this.kind = 'mock'; this.latency = latency; this.cache = new Map();
     this.index = { version: 1, generatedAt: '2026-01-01T00:00:00Z', tracks: mockTracks() };
+    // edit simulation: files = uploaded bytes per fileId; editAccess false until "allowed" when ?noedit=1
+    this.files = new Map(); this.uploads = []; this.indexWrites = 0;
+    this.editAccess = !(typeof location !== 'undefined' && /[?&]noedit=1/.test(location.search)); this.denyEdit = false; this.failNext = 0;
     this.version = 1; this.modified = new Map(); this.rev = new Map(); this.coverOverride = new Map();
   }
   // test hook: pretend the file was replaced in place on Drive (same fileId, new size + modifiedTime) and the index was regenerated
@@ -95,6 +113,29 @@ export class MockDriveAdapter extends EventTarget {
   async connect() {}
   disconnect() {}
   async getIndexMeta() { await abortableSleep(this.latency); return { id: 'mock-index', modifiedTime: '2026-01-01T00:00:00.000Z', md5Checksum: 'mock-v' + this.version }; }
+  hasEditAccess() { return this.editAccess; }
+  async requestEditAccess() { await abortableSleep(this.latency); if (this.denyEdit) throw new EditAccessError(); this.editAccess = true; this.dispatchEvent(new Event('authchange')); return true; }
+  async fetchAudioForEdit(fileId) {
+    await abortableSleep(this.latency);
+    if (this.files.has(fileId)) return this.files.get(fileId).slice();
+    const t = this.index.tracks.find((x) => x.fileId === fileId) || { title: 'Untitled' };
+    return demoMp3(t);
+  }
+  async updateAudio(fileId, bytes) {
+    await abortableSleep(this.latency);
+    if (!this.editAccess) throw new EditAccessError();
+    if (this.failNext > 0) { this.failNext--; throw new Error('Network error (demo)'); }
+    this.files.set(fileId, new Uint8Array(bytes)); this.uploads.push(fileId);
+    const rev = (this.rev.get(fileId) || 0) + 1; this.rev.set(fileId, rev);
+    const mod = new Date().toISOString(); this.modified.set(fileId, mod);
+    const t = this.index.tracks.find((x) => x.fileId === fileId); if (t) t.size = bytes.length;
+    return { id: fileId, size: bytes.length, md5Checksum: 'm' + rev + '-' + bytes.length, modifiedTime: mod };
+  }
+  async writeIndex(id, obj) {
+    await abortableSleep(this.latency);
+    this.index = JSON.parse(JSON.stringify(obj)); this.indexWrites++; this.version++;
+    return { id, md5Checksum: 'mock-v' + this.version, modifiedTime: '2026-01-01T00:00:00.000Z' };
+  }
   async downloadJson() {
     await abortableSleep(this.latency);
     if (this.real) { const r = await fetch('./__real__/index.json'); if (!r.ok) throw new Error('fixture index missing'); this.index = await r.json(); }
@@ -119,7 +160,14 @@ export class MockDriveAdapter extends EventTarget {
     await abortableSleep(this.latency);
     this.rangeCalls = (this.rangeCalls || 0) + 1;
     if (this.real) return new Uint8Array(0);
+    if (this.files.has(fileId)) return this.files.get(fileId).slice(start, end + 1); // an edited song: its real new bytes
     const c = this.coverOverride.has(fileId) ? this.coverOverride.get(fileId) : demoCoverIndex(fileId);
+    const trk = this.index.tracks.find((x) => x.fileId === fileId);
+    if (trk) { // a real demo song: full tags (title, artist, album, genre...) and its cover when it has one
+      const k = fileId + ':' + c; if (!this.tagCache) this.tagCache = new Map();
+      if (!this.tagCache.has(k)) this.tagCache.set(k, c < 0 ? demoMp3(trk, { noCover: true }) : demoMp3(trk, { png: await makeCoverPng(c) }));
+      return this.tagCache.get(k).slice(start, end + 1);
+    }
     const bytes = c < 0 ? makeToneWav({ seconds: 0.01 }) : await coverTag(c);
     if (bytes instanceof Blob) return new Uint8Array(await bytes.arrayBuffer()).slice(start, end + 1);
     return bytes.slice(start, end + 1);

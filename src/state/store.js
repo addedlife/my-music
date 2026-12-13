@@ -9,7 +9,7 @@ export const store = {
   state: createEmptyState(), deviceId: '',
   offline: new Set(), downloading: new Set(), lruIds: new Set(),
   stale: new Set(), driveInfo: new Map(), // stale = offline copies that no longer match the Drive file; driveInfo = fileId -> { size, modifiedTime }
-  extraTracks: [], indexMeta: null, hasInstrumental: false,
+  extraTracks: [], indexMeta: null, overrides: new Map(), rawIndex: null, hasInstrumental: false,
   models: [], archives: [],
 
   on(evt, fn) { if (!listeners.has(evt)) listeners.set(evt, new Set()); listeners.get(evt).add(fn); return () => listeners.get(evt).delete(fn); },
@@ -17,11 +17,13 @@ export const store = {
 
   setIndex(index, extra = this.extraTracks) {
     this.extraTracks = extra || [];
+    this.rawIndex = index;
     const all = [];
     const seen = new Set();
-    for (const t of [...((index && index.tracks) || []), ...this.extraTracks]) {
+    for (let t of [...((index && index.tracks) || []), ...this.extraTracks]) {
       if (!t || !t.fileId || seen.has(t.fileId)) continue;
       seen.add(t.fileId);
+      const o = this.overrides.get(t.fileId); if (o) t = { ...t, ...o }; // edits not yet saved to Drive
       const durationSec = Number(t.durationSec) || 0;
       all.push({ ...t, title: String(t.title || 'Untitled'), durationSec, durationText: t.durationText || (durationSec ? formatDuration(durationSec) : ''), instrumental: t.instrumental === true || t.instrumental === 'Yes', model: t.model || '', archive: t.archive || '' });
     }

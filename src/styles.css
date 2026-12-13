@@ -439,3 +439,30 @@ textarea.field{padding:12px;height:auto}
 .azrail .tick{flex:1;display:flex;align-items:center;justify-content:center;opacity:.55}.azrail .tick::before{content:'';width:4px;height:4px;border-radius:50%;background:var(--mut)}.azrail.scrub:hover .tick,.azrail.scrub.dragging .tick{opacity:1}.az-bubble.wide{font-size:17px;padding:0 16px;white-space:nowrap}
 .az-bubble{position:absolute;right:44px;transform:translateY(-50%);min-width:56px;height:56px;padding:0 12px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;background:var(--acc);color:var(--bg);box-shadow:0 6px 24px rgba(0,0,0,.45);z-index:7;pointer-events:none}
 @media (max-width:720px){.azrail{right:0;width:18px;font-size:10px}.az-bubble{right:34px}}
+
+/* ---------- Song Info (edit) sheet ---------- */
+.ed { display: flex; flex-direction: column; gap: 14px; }
+.ed-head { display: flex; gap: 14px; align-items: center; }
+.ed-head .art.md { width: 64px; height: 64px; border-radius: 12px; flex: none; }
+.ed-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ed-meta b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .75; }
+.ed-group { background: var(--surf2); border-radius: 14px; padding: 4px 14px; display: flex; flex-direction: column; }
+.ed-group > * + * { border-top: 1px solid var(--line); }
+.ed-f { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 10px; padding: 8px 0; }
+.ed-f:has(textarea) { align-items: start; }
+.ed-l { font-size: 14px; color: var(--mut); padding-top: 2px; }
+.ed .field { background: transparent; border: 0; box-shadow: none; padding: 6px 0; width: 100%; font-size: 16px; min-height: 36px; }
+.ed .field:focus { outline: none; box-shadow: none; }
+.ed-area { resize: vertical; line-height: 1.45; font-family: inherit; }
+.ed-switch { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; font-size: 15px; cursor: pointer; }
+.ed-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ed-switch i { width: 46px; height: 28px; border-radius: 14px; background: rgba(127,127,127,.35); position: relative; transition: background .2s; flex: none; }
+.ed-switch i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.ed-switch input:checked + i { background: var(--acc); }
+.ed-switch input:checked + i::after { transform: translateX(18px); }
+.ed-switch input:focus-visible + i { outline: 2px solid var(--acc); outline-offset: 2px; }
+.ed-note { display: flex; align-items: center; gap: 6px; margin: 0; }
+@media (max-width: 600px) { .ed-f { grid-template-columns: 1fr; gap: 2px; } .ed-l { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; } }
+
+.row-meta,.np-titles h2{touch-action:manipulation;-webkit-tap-highlight-color:transparent}

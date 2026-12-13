@@ -14,6 +14,8 @@ import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } fr
 import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
 import { mountPlayer } from './ui/player.js';
 import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
+import { EditManager } from './edit/editManager.js';
+import { openEditSheet } from './ui/editSheet.js';
 import { mountBuglog } from './buglog/ui.js';
 import { computeStale, canAutoRefresh } from './offline/staleness.js';
 import { initUpdates, mountUpdates, versionLabelHtml } from './ui/update.js';
@@ -26,12 +28,13 @@ const setupImported = consumeSetupHash();
 const adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
 const sync = new SyncManager({ adapter, store });
 art.attach({ adapter, getTrack: (id) => store.byId.get(id), getInfo: (id) => store.driveInfo.get(id), concurrency: 3 });
+const edits = new EditManager({ adapter, store, onExtraChanged: () => sync.pushExtra() });
 const downloads = new DownloadManager({ adapter, store, concurrency: 3, onBlob: (t, blob) => art.request(t, { high: false, blob }).catch(() => {}) });
 
 const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Offline & Sync', 'sync']];
 
 const ctx = {
-  store, adapter, sync, downloads, engine: null, actions: {},
+  store, adapter, sync, downloads, edits, engine: null, actions: {},
   ui: { tab: 'library', playlistDetail: null, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
   view: null,
   nav(tab, detail = null) { ctx.ui.tab = tab; ctx.ui.playlistDetail = tab === 'playlists' ? detail : null; renderView(); },
@@ -137,6 +140,7 @@ A.trackMenu = (anchor, id) => {
     { id: 'next', label: 'Play Next', icon: 'next', testid: 'menu-play-next' },
     { id: 'queue', label: 'Add to Queue', icon: 'queue', testid: 'menu-add-queue' },
     { id: 'like', label: liked ? 'Unlike' : 'Like', icon: liked ? 'heartFill' : 'heart', testid: 'menu-like' },
+    { id: 'edit', label: 'Edit Song Info', icon: 'edit', testid: 'menu-edit' },
     { id: 'dl', label: off ? 'Remove Download' : 'Download', icon: off ? 'trash' : 'download', testid: 'menu-download' },
     { sep: true }, { header: 'Add to playlist' },
     ...pls.map((p) => ({ id: 'pl:' + p.id, label: p.name, icon: 'playlist', testid: 'menu-pl' })),
@@ -146,15 +150,39 @@ A.trackMenu = (anchor, id) => {
     else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
     else if (v === 'dl') A.toggleDownload(id);
     else if (v === 'like') A.toggleLike(id);
+    else if (v === 'edit') A.editSong(id);
     else if (v === 'newpl') A.newPlaylist([id]);
     else if (v.startsWith('pl:')) { const pid = v.slice(3); const n = store.mutate((s) => C.addToPlaylist(s, pid, [id])); toast(n ? 'Added to “' + store.state.playlists[pid].name + '”' : 'Already in that playlist'); }
   }, { testid: 'track-menu' });
 };
 A.openSetup = () => openSetupModal();
 A.connect = async () => {
-  try { await adapter.connect(); toast('Connected to Google Drive'); renderBanner(); await sync.fullSync(); }
+  try { await adapter.connect(); toast('Connected to Google Drive'); renderBanner(); await sync.fullSync(); edits.process(); }
   catch (e) { toast(e.message || 'Could not connect', { kind: 'err' }); }
   renderBanner();
+};
+// ---------- song editing ----------
+A.editSong = (id) => openEditSheet(ctx, id);
+const editToast = (st) => {
+  if (st === 'ok') toast('Saved to Drive');
+  else if (st === 'needs-access') toast('Saved on this device. Allow editing so the app can update the file in Drive.', { action: 'Allow', onAction: () => A.allowEditing(), timeout: 8000 });
+  else if (st === 'signed-out') toast('Saved on this device. Sign in to update Drive.', { action: 'Sign in', onAction: () => A.connect(), timeout: 6000 });
+  else if (st === 'offline') toast('Saved on this device. Drive updates when you’re back online.');
+  else if (st === 'error') toast(edits.status.message || 'Could not save to Drive', { kind: 'err', action: 'Retry', onAction: () => edits.process().then(editToast), timeout: 7000 });
+};
+// Must start inside a tap: Google's permission window opens right away.
+A.allowEditing = ({ quiet = false } = {}) => {
+  const p = adapter.requestEditAccess ? adapter.requestEditAccess() : Promise.resolve(true);
+  return p.then(() => { if (!quiet) edits.process().then(editToast); return true; }, (e) => {
+    if (!quiet) toast(e && e.name === 'EditAccessError' ? 'Editing wasn’t allowed, so Drive wasn’t changed. Your edits stay on this device.' : (e && e.message) || 'Could not get permission', { kind: 'err' });
+    return false;
+  });
+};
+A.saveEdit = async (id, changes, access) => {
+  if (!Object.keys(changes).length) { toast('No changes'); return; }
+  await edits.save(id, changes, { process: false });
+  if (access) await access;
+  editToast(await edits.process());
 };
 A.syncNow = async () => {
   if (!adapter.hasValidToken()) { A.connect(); return; }
@@ -220,6 +248,7 @@ async function boot() {
   if (state) { try { store.state = C.sanitizeState(state); } catch {} }
   store.indexMeta = indexMeta || null;
   store.offline = new Set(pinned || []);
+  await edits.init();
   store.setIndex(index || { tracks: [] }, extra || []);
   await Promise.race([art.init(), new Promise((r) => setTimeout(r, 1500))]); // cached covers are in memory before the first row renders
   await sync.init();
@@ -248,7 +277,9 @@ async function boot() {
   sync.addEventListener('status', () => ctx.view && ctx.view.onSync && ctx.view.onSync());
   downloads.addEventListener('progress', () => ctx.view && ctx.view.onDownloads && ctx.view.onDownloads());
   adapter.addEventListener('authrequired', renderBanner);
-  adapter.addEventListener('authchange', () => { renderBanner(); if (adapter.hasValidToken()) art.rescan(); });
+  adapter.addEventListener('authchange', () => { renderBanner(); if (adapter.hasValidToken()) art.rescan(); if (edits.pending() && adapter.hasValidToken()) setTimeout(() => edits.process(), 50); });
+  window.addEventListener('online', () => { if (edits.pending()) edits.process().then(editToast); });
+  edits.addEventListener('status', () => { ctx.view && ctx.view.onSync && ctx.view.onSync(); if (ctx.engine) ctx.engine.updateMetadata(); });
   art.observe();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') store.flush();
@@ -257,7 +288,7 @@ async function boot() {
 
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
   adapter.preload();
-  if (adapter.hasValidToken()) sync.fullSync().catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
+  if (adapter.hasValidToken()) sync.fullSync().then(() => edits.pending() && edits.process()).catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
   ctx.art = art;
   ctx.updates = mountUpdates();
   if (DEMO) window.__dmp = ctx; // debugging + tests: demo mode only, never with a real Drive library

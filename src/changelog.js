@@ -6,6 +6,16 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.4.0',
+    notes: [
+      'Double-tap a song title to edit it. It works on the list rows and on the big title in Now Playing, and opens the Song Info sheet.',
+      'Song Info edits title, artist, album, genre, lyrics and instrumental. It saves into the MP3 itself in your Drive and keeps the cover art.',
+      'The first save asks Google once for permission to edit your files. Until you allow it, edits stay on this device and show right away.',
+      'Edits made offline wait in line and save by themselves. Offline and Sync shows how many are waiting and has an Allow editing button.',
+      'Editing from the three dots menu still works too, as Edit Song Info.',
+    ],
+  },
+  {
     version: '2.3.0',
     notes: [
       'New side strip on the Library list. Drag your finger down the right edge to fly through your songs, with a big bubble showing where you are.',

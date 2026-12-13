@@ -7,7 +7,7 @@ async function boot(page, { play = true } = {}) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   await page.goto('/?demo=1');
   await expect(page.getByTestId('track-row').first()).toBeVisible();
-  if (play) { await page.getByTestId('track-row').nth(1).dblclick(); await expect(page.getByTestId('mini-player')).toBeVisible(); }
+  if (play) { await page.getByTestId('track-row').nth(1).locator('.row-art').click(); await expect(page.getByTestId('mini-player')).toBeVisible(); }
 }
 test.beforeEach(async ({ context }) => { await context.grantPermissions(['clipboard-read', 'clipboard-write']); });
 test.afterEach(() => { const real = errors.filter((e) => !/status of 401/.test(e)); expect(real, real.join('\n')).toEqual([]); }); // the 401 is the test's own mocked hook refusal

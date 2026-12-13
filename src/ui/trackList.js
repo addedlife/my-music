@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { artHtml, starsHtml } from './components.js';
+import { makeDoubleTap } from './doubleTap.js';
 import { escapeHtml, shortModel } from '../utils/normalize.js';
 
 export const ROW_H = 64;
@@ -53,7 +54,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   }
   return '<div class="row' + (isCur ? ' current' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', playing) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
-    '<div class="row-meta" data-act="play"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + (st.plays ? ' · <span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '') + '</div></div>' +
+    '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + (st.plays ? ' · <span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '') + '</div></div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
     dl +
@@ -64,11 +65,18 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
 
 // Wire delegated row actions for a list host.
 export function bindRowActions(host, ctx, getList, extra = {}) {
+  const doubleTap = makeDoubleTap();
+  let tapToggled = false; // did the first tap of a pair play/pause the current song?
   host.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]'); if (!btn) return;
     const row = btn.closest('.row'); if (!row) return;
     const id = row.dataset.id; const act = btn.dataset.act;
     e.stopPropagation();
+    // Double-tap a title to edit it. The first tap still plays (instant), the second opens Song Info.
+    if (act === 'play' && e.target.closest('.row-meta') && ctx.actions.editSong) {
+      if (doubleTap(id)) { if (tapToggled) ctx.engine.toggle(); tapToggled = false; ctx.actions.editSong(id); return; }
+      tapToggled = ctx.engine.currentId === id;
+    }
     if (act === 'play') {
       if (ctx.engine.currentId === id) { ctx.engine.toggle(); return; }
       const ids = getList().map((t) => t.fileId);

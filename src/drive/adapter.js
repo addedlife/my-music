@@ -5,6 +5,7 @@
 // getStateMeta() -> {id, modifiedTime} | null, readState(id), writeState(state, id) -> {id, modifiedTime}
 // getExtraMeta(), readExtra(id), writeExtra({tracks}, id): app-owned library-extra.json (songs found by Sync New Files)
 export class AuthRequiredError extends Error { constructor(msg) { super(msg || 'Reconnect Google Drive'); this.name = 'AuthRequiredError'; } }
+export class EditAccessError extends Error { constructor(msg) { super(msg || 'Allow editing to save changes into your Drive files'); this.name = 'EditAccessError'; } }
 export class DriveError extends Error { constructor(status, msg) { super(msg || 'Drive error ' + status); this.name = 'DriveError'; this.status = status; } }
 
 export function abortableSleep(ms, signal) {

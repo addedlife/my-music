@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { makeDoubleTap } from './doubleTap.js';
 import { $, artHtml, starsHtml, menu } from './components.js';
 import { escapeHtml, formatDuration, isSectionHeader, shortModel } from '../utils/normalize.js';
 import { SPEEDS, SLEEP_OPTIONS } from '../audio/playerEngine.js';
@@ -29,7 +30,7 @@ export function mountPlayer(ctx) {
     const off = ctx.store.offline.has(t.fileId), dl = ctx.store.downloading.has(t.fileId);
     const sleepLbl = E.sleep === 'off' ? 'Sleep' : E.sleep === 'track' ? 'End of track' : Math.max(1, Math.ceil((E.sleepEndsAt - Date.now()) / 60000)) + 'm';
     return '<div class="np-art-wrap">' + artHtml(t, 'xl' + (E.isPlaying ? ' playing' : '')) + '</div>' +
-      '<div class="np-head"><div class="np-titles"><h2 dir="auto" data-testid="np-title">' + escapeHtml(t.title) + '</h2><p class="np-sub">' + escapeHtml([shortModel(t.model), t.archive].filter(Boolean).join(' · ')) + (st.plays ? ' · ' + st.plays + ' plays' : '') + '</p></div>' +
+      '<div class="np-head"><div class="np-titles"><h2 dir="auto" data-testid="np-title" title="Double-tap to edit">' + escapeHtml(t.title) + '</h2><p class="np-sub">' + escapeHtml([shortModel(t.model), t.archive].filter(Boolean).join(' · ')) + (st.plays ? ' · ' + st.plays + ' plays' : '') + '</p></div>' +
       '<button class="ic lg heart' + (st.liked ? ' on' : '') + '" data-p="like" aria-label="Like" data-testid="np-heart">' + icon(st.liked ? 'heartFill' : 'heart', 26) + '</button></div>' +
       starsHtml(st.rating, { size: 26, cls: 'np-stars', testid: 'np-stars' }) +
       '<div class="seek"><input type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek" data-testid="seek"><div class="times"><span data-testid="time-cur">0:00</span><span data-testid="time-dur"></span></div></div>' +
@@ -70,7 +71,8 @@ export function mountPlayer(ctx) {
     if (!dragging) { const html = controlsHtml(); if (html !== lastControls) { lastControls = html; sheet.querySelector('.np-main').innerHTML = html; updateTime(); } }
     const side = sheet.querySelector('.np-side');
     const editingNotes = panel === 'notes' && document.activeElement && document.activeElement.matches('[data-testid="notes"]');
-    if (full || panelTrack !== t.fileId || panel === 'queue') { if (!editingNotes || panelTrack !== t.fileId) { side.innerHTML = panelHtml(); panelTrack = t.fileId; } }
+    const sig = t.fileId + '|' + (t.lyrics || '').length + '|' + (t.lyrics || '').slice(0, 40); // an edit to the lyrics refreshes the panel
+    if (full || panelTrack !== sig || panel === 'queue') { if (!editingNotes || panelTrack !== sig) { side.innerHTML = panelHtml(); panelTrack = sig; } }
   };
 
   const openSheet = (p) => { if (!E.track) return; if (p) panel = p; sheetOpen = true; sheet.hidden = false; document.body.classList.add('sheet-open'); renderSheet(true); requestAnimationFrame(() => sheet.classList.add('in')); };
@@ -116,6 +118,12 @@ export function mountPlayer(ctx) {
   };
   mini.addEventListener('click', onClick);
   sheet.addEventListener('click', onClick);
+  // Double-tap the big title to edit the song.
+  const titleTap = makeDoubleTap();
+  sheet.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-testid="np-title"]') || !E.track || !ctx.actions.editSong) return;
+    if (titleTap(E.track.fileId)) ctx.actions.editSong(E.track.fileId);
+  });
   sheet.addEventListener('input', (e) => {
     if (e.target.matches('[data-testid="seek"]')) { dragging = true; const d = E.duration || 0; e.target.style.setProperty('--p', (d ? e.target.value / d * 100 : 0) + '%'); const tc = sheet.querySelector('[data-testid="time-cur"]'); if (tc) tc.textContent = formatDuration(e.target.value); }
     if (e.target.matches('[data-testid="notes"]')) { clearTimeout(e.target._t); const id = E.track.fileId; const val = e.target.value; e.target._t = setTimeout(() => ctx.actions.setNotes(id, val), 400); }

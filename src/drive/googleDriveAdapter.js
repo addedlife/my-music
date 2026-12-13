@@ -1,10 +1,14 @@
-import { AuthRequiredError, DriveError, abortableSleep, backoffDelay } from './adapter.js';
+import { AuthRequiredError, DriveError, EditAccessError, abortableSleep, backoffDelay } from './adapter.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 export const BASE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 export const APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+// Full Drive access, asked for only when you first edit a song (your MP3s and library-index.json
+// weren't created by this app, so drive.file can't change them). Playback never needs it.
+export const EDIT_SCOPE = 'https://www.googleapis.com/auth/drive';
+const EDIT_KEY = 'dmp:editScope';
 const TOKEN_KEY = 'dmp:token';
 const APPDATA_KEY = 'dmp:useAppData';
 const STATE_ID_KEY = 'dmp:stateFileId';
@@ -32,32 +36,36 @@ export class GoogleDriveAdapter extends EventTarget {
     super();
     this.kind = 'google';
     this.clientId = clientId; this.folderId = folderId;
-    this.token = null; this.tokenExpiry = 0;
+    this.token = null; this.tokenExpiry = 0; this.grantedScopes = '';
     this.mp3FolderId = null;
     try {
       const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
-      if (t && t.expiry > Date.now() + 60000) { this.token = t.token; this.tokenExpiry = t.expiry; }
+      if (t && t.expiry > Date.now() + 60000) { this.token = t.token; this.tokenExpiry = t.expiry; this.grantedScopes = t.scope || ''; }
     } catch {}
   }
   isConfigured() { return !!(this.clientId && this.folderId); }
   hasValidToken() { return !!this.token && Date.now() < this.tokenExpiry - 60000; }
   get useAppData() { return localStorage.getItem(APPDATA_KEY) === '1'; }
-  scopes() { return BASE_SCOPES + (this.useAppData ? ' ' + APPDATA_SCOPE : ''); }
+  scopes() { return BASE_SCOPES + (this.useAppData ? ' ' + APPDATA_SCOPE : '') + (localStorage.getItem(EDIT_KEY) === '1' ? ' ' + EDIT_SCOPE : ''); }
+  hasEditAccess() { return this.hasValidToken() && (' ' + this.grantedScopes + ' ').includes(' ' + EDIT_SCOPE + ' '); }
   preload() { if (this.isConfigured()) loadGis().catch(() => {}); }
 
   // Must be called from a user gesture. GIS is preloaded at boot so the popup opens synchronously.
-  connect({ prompt } = {}) {
+  connect({ prompt, scope } = {}) {
     if (!this.isConfigured()) return Promise.reject(new Error('Set up your Client ID and Folder ID first'));
     const start = () => new Promise((res, rej) => {
       const client = window.google.accounts.oauth2.initTokenClient({
         client_id: this.clientId,
-        scope: this.scopes(),
+        scope: scope || this.scopes(),
+        include_granted_scopes: true,
         callback: (resp) => {
           if (resp.error) { rej(new Error(resp.error_description || resp.error)); return; }
           this.token = resp.access_token;
           this.tokenExpiry = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
-          try { sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token: this.token, expiry: this.tokenExpiry })); } catch {}
+          this.grantedScopes = resp.scope || '';
+          try { sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token: this.token, expiry: this.tokenExpiry, scope: this.grantedScopes })); } catch {}
           localStorage.setItem('dmp:consented', '1');
+          if (this.hasEditAccess()) localStorage.setItem(EDIT_KEY, '1');
           this.dispatchEvent(new Event('authchange'));
           res();
         },
@@ -67,6 +75,13 @@ export class GoogleDriveAdapter extends EventTarget {
     });
     if (window.google && window.google.accounts && window.google.accounts.oauth2) return start();
     return loadGis().then(start);
+  }
+
+  // Incremental consent for editing (call from a tap so the Google window can open).
+  async requestEditAccess() {
+    await this.connect({ scope: this.scopes() + ' ' + EDIT_SCOPE, prompt: '' });
+    if (!this.hasEditAccess()) throw new EditAccessError();
+    return true;
   }
 
   disconnect() {
@@ -133,6 +148,29 @@ export class GoogleDriveAdapter extends EventTarget {
     }
     try { await rd.cancel(); } catch {}
     return out.subarray(0, n);
+  }
+  // Always the current file from Drive (never a cached copy): the base for an edit.
+  async fetchAudioForEdit(fileId, signal) {
+    const res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', { cache: 'no-store' }, { signal, retries: 3 });
+    return new Uint8Array(await res.arrayBuffer());
+  }
+  editError(e) {
+    if (e && e.name === 'DriveError' && e.status === 403 && /insufficient|scope/i.test(e.message)) {
+      localStorage.removeItem(EDIT_KEY); this.grantedScopes = this.grantedScopes.replace(EDIT_SCOPE, '');
+      return new EditAccessError();
+    }
+    return e;
+  }
+  // Replace a song's content in place: same file, same ID, same name.
+  async updateAudio(fileId, bytes) {
+    try {
+      return await this.json(UPLOAD + '/files/' + encodeURIComponent(fileId) + '?uploadType=media&fields=id,size,md5Checksum,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'audio/mpeg' }, body: new Blob([bytes], { type: 'audio/mpeg' }) }, { retries: 3 });
+    } catch (e) { throw this.editError(e); }
+  }
+  async writeIndex(id, obj) {
+    try {
+      return await this.json(UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id,md5Checksum,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj, null, 1) }, { retries: 3 });
+    } catch (e) { throw this.editError(e); }
   }
   async listMp3Files() {
     if (!this.mp3FolderId) {

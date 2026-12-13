@@ -256,6 +256,12 @@ export function metricsView(ctx, root) {
   };
   return { onState: render, onLibrary: render, onOffline: render };
 }
+function editsPanel(ctx) {
+  const n = ctx.edits.pending(); const st = ctx.edits.status;
+  const label = n ? n + ' song edit' + (n === 1 ? '' : 's') + ' waiting to save to Drive' : st.state === 'error' ? st.message : 'All song edits are saved in Drive';
+  const btn = !n ? '' : st.state === 'needs-access' ? '<button class="btn primary sm" data-o="edits-allow" data-testid="edits-allow">Allow editing</button>' : st.state === 'signed-out' ? '<button class="btn primary sm" data-o="edits-signin">Sign in</button>' : st.state === 'saving' ? '' : '<button class="btn tonal sm" data-o="edits-retry" data-testid="edits-retry">Try again</button>';
+  return '<section class="panel"><h2 class="sec-h">' + icon('edit', 18) + 'Song edits</h2><p data-testid="edits-status"><b>' + escapeHtml(label) + '</b><br><span class="muted small">' + escapeHtml(n && st.message ? st.message : 'Edits you make in Song Info are written into the MP3 files and library-index.json in your Drive.') + '</span></p><div class="row-btns">' + btn + '</div></section>';
+}
 function stat(label, value, id) { return '<div class="stat" data-testid="stat-' + id + '"><span class="stat-l">' + label + '</span><span class="stat-v">' + value + '</span></div>'; }
 
 // ---------------- Offline & Sync ----------------
@@ -273,6 +279,7 @@ export function offlineView(ctx, root) {
         (ad.kind !== 'mock' && ad.isConfigured() && !ad.hasValidToken() ? '<button class="btn primary sm" data-o="connect" data-testid="connect">Connect Google Drive</button>' : '') +
         (ad.kind !== 'mock' && ad.hasValidToken() ? '<button class="btn ghost sm" data-o="disconnect">Sign out</button>' : '') +
         '<button class="btn tonal sm" data-o="setup" data-testid="open-setup">' + icon('settings', 16) + 'Setup</button></div></section>' +
+      editsPanel(ctx) +
       '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays & playlists sync through player-state.json in your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">' + icon('download', 18) + 'Downloads</h2><p class="muted"><b data-testid="offline-count">' + ctx.store.offline.size + '</b> of ' + ctx.store.tracks.length + ' songs saved on this device (' + fmtBytes(pinnedBytes) + ').</p>' +
         '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
@@ -289,6 +296,9 @@ export function offlineView(ctx, root) {
     const b = e.target.closest('[data-o]'); if (!b) return;
     const a = b.dataset.o; const A = ctx.actions;
     if (a === 'connect') A.connect();
+    else if (a === 'edits-allow') A.allowEditing();
+    else if (a === 'edits-signin') A.connect();
+    else if (a === 'edits-retry') ctx.edits.process();
     else if (a === 'disconnect') { ctx.adapter.disconnect(); render(); }
     else if (a === 'setup') A.openSetup();
     else if (a === 'sync') A.syncNow();
