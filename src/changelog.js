@@ -1,24 +1,27 @@
 // What changed, in plain words. Newest first. The top entry's notes are published in version.json so the
-// "Update" pill can show them before anyone reloads. Write each note as what is different on screen, one or two
-// short sentences, no history lesson.
+// "Update" pill can show them before anyone reloads, and What's new reads the rest.
+// ADD AN ENTRY WITH EVERY RELEASE, in the same commit as the APP_VERSION bump (npm run check:release fails without one).
+// House style (Shamash's rule, enforced by the same check): say what is different on screen, then how it works if that
+// helps. One or two short sentences, 170 characters at most. No history ("it used to", "before this", "until now"),
+// no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
     version: '2.2.0',
     notes: [
-      'The app is now called MusicMan, with the MusicMan icon (menu, title, home-screen name and icon). An icon already on your home screen keeps the old name and picture until you add it again.',
-      'Song covers show up. Each song\'s picture is read from inside the file and shows in the list, on Now Playing and on the lock screen.',
-      'If a song\'s file changes on Drive (a new cover, a new recording), the app notices when it opens or syncs and updates that song\'s cover and its downloaded copy by itself.',
-      'Songs you downloaded before the covers went in are replaced with the new copies on Wi-Fi, or the next time you play them.',
-      'New update button: when a fix goes live, a pill at the top says so. Tap What\'s new to read it, then Update to switch.',
-      'The bug log\'s helper is now called MusicMan: the Send button, the hook settings and the replies all say MusicMan.',
-      'Send to MusicMan no longer says it failed when it worked. If MusicMan received it but the browser could not read the reply, the ticket now shows as sent, and it is not sent a second time.',
-      'The version number now sits at the bottom of the menu (and top right on a phone). Tap it to see what\'s new.',
+      'The app is now MusicMan, with a new icon. A home-screen icon you already added keeps its old name and picture until you add it again.',
+      'Song covers show. Each picture is read from inside the song file and appears in lists, on Now Playing and on the lock screen.',
+      'When a song file changes on Drive, such as a new cover, the app notices on open or sync and updates that song and its downloaded copy.',
+      'Songs downloaded before covers went in are replaced with the new copies on Wi-Fi, or the next time you play them.',
+      'New update button. When a fix goes live a pill at the top says so. Tap What\'s new to read it, then Update.',
+      'The version number sits at the bottom of the menu, with the time it was released. Tap it to see what\'s new and past releases.',
+      'Send to MusicMan no longer says it failed when it worked. If the reply cannot be read the ticket shows as sent, and is never sent twice.',
+      'The bug log helper is now called MusicMan in the Send button, the hook settings and the replies.',
     ],
   },
   {
     version: '2.1.0',
     notes: [
-      'Your Drive library with playlists, ratings, listening stats, downloads for offline, the bug button, and cover art support.',
+      'Your Drive library with playlists, ratings, listening stats, offline downloads, the bug button and cover art support.',
     ],
   },
 ];

@@ -4,11 +4,12 @@
   "description": "Private offline Google Drive music player (PWA)",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node tools/check-release.mjs && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test",
     "icons": "node scripts/make-icons.mjs",
+    "check:release": "node tools/check-release.mjs",
     "gen-index": "node scripts/generate-index.mjs"
   },
   "keywords": [],

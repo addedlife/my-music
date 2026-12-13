@@ -23,9 +23,15 @@ is honoured when present (tracks sharing an artId share one cover) but is never 
 Metrics are computed on the device from the synced play/skip/rating state (src/library/metrics.js): listening time (week, 30 days, 14-day trend),
 rising songs, most played, most skipped and skip rate, never played, top rated vs unrated, recently played. Rows play on tap; "See all" opens the full list.
 
-## Shipping a release (version, What's new, update button)
-1. Bump `APP_VERSION` in `src/version.js` and `package.json`, and add an entry at the top of `src/changelog.js` (plain words, what is different on screen).
-2. `npm test`, `npm run build`, `npx playwright test`.
+## Versioning (same scheme as Shamash Pro and RabbiMetrics)
+- Real SemVer `major.minor.patch` in `src/version.js` (`APP_VERSION`), mirrored in `package.json`. Major = product generation, set by hand only when the owner says so. A `feat:` release bumps minor and resets patch to 0. A `fix:`/`style:` release bumps patch only. Bump from the current value, never from a git-log count.
+- Every release adds an entry at the top of `src/changelog.js` in the same commit: plain words, what is different on screen, one or two short sentences, 170 characters max, no em-dashes, no semicolons, no history ("it used to"). `npm run check:release` enforces it and `npm run build` runs it first.
+- The release moment is stamped by the build (`__BUILD_TIME__`), never typed, and shown in the device's own time zone with the zone named. The commit subject ends with the version (e.g. "Song editing 2.3.0"). No git tags or GitHub releases (neither Shamash nor RabbiMetrics uses them).
+- In the app: the version label (menu foot on desktop, About on Offline & Sync) opens What's new and All releases; a dot shows while an update waits; the first minutes after a reload say "Updated".
+
+## Shipping a release
+1. Bump `APP_VERSION` and `package.json`, add the changelog entry.
+2. `npm test`, `npm run build` (runs the release check), `npx playwright test`.
 3. Commit, push `main`, copy `dist/` to the `gh-pages` branch.
 
-The build writes `version.json` (version + that entry's notes) and stamps `sw.js` with a content hash. Every open copy polls `version.json` on launch, when you come back to it and every 15 minutes; a newer version shows the **Update** pill (with What's new), and the version label in the menu keeps a dot until you update. A new service worker takes over immediately and reloads any copy too old to show the pill. Icons come from the MusicMan avatar via `python3 scripts/make-icons-from-avatar.py avatar.jpg public/`.
+The build writes `version.json` (version, build time and that entry's notes) and stamps `sw.js` with a content hash. Every open copy polls `version.json` on launch, when you come back to it and every 15 minutes; a newer version shows the **Update** pill (with What's new). A new service worker takes over immediately and reloads any copy too old to show the pill. Icons come from the MusicMan avatar via `python3 scripts/make-icons-from-avatar.py avatar.jpg public/`.

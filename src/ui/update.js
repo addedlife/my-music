@@ -6,7 +6,7 @@
 import { icon } from './icons.js';
 import { modal, toast } from './components.js';
 import { escapeHtml } from '../utils/normalize.js';
-import { APP_VERSION } from '../version.js';
+import { APP_VERSION, localStamp, releaseLabel, versionLabel } from '../version.js';
 import { CHANGELOG, changelogFor } from '../changelog.js';
 import { UPDATE_AVAILABLE_EVENT, applyUpdate, checkForUpdate, pendingUpdateInfo, readJustUpdated, recordBootVersion, watchForUpdates, JUST_UPDATED_WINDOW_MS } from '../update/updateWatcher.js';
 
@@ -19,7 +19,7 @@ const notesList = (notes) => '<ul class="wn-list">' + notes.map((n) => '<li>' + 
 
 export function versionLabelHtml(testid = 'version-label', cls = '') {
   const p = pendingUpdateInfo();
-  return '<button class="ver ' + cls + (justUpdated ? ' fresh' : '') + '" data-testid="' + testid + '" data-ver-open title="' + escapeHtml(p ? 'Version ' + p.version + ' is ready — what\'s new' : justUpdated ? 'Just updated to v' + APP_VERSION + ' — what\'s new' : 'MusicMan v' + APP_VERSION + ' — what\'s new') + '">' +
+  return '<button class="ver ' + cls + (justUpdated ? ' fresh' : '') + '" data-testid="' + testid + '" data-ver-open title="' + escapeHtml(p ? 'Version ' + p.version + ' is ready — what\'s new' : justUpdated ? 'Just updated to v' + APP_VERSION + ' — what\'s new' : 'MusicMan ' + versionLabel() + ' — what\'s new') + '">' +
     '<span class="ver-dot" data-ver-dot' + (p ? '' : ' hidden') + '></span><span class="ver-n">v' + APP_VERSION + '</span>' + (justUpdated ? '<span class="ver-new">Updated</span>' : '') + '</button>';
 }
 
@@ -28,10 +28,10 @@ export async function openWhatsNew() {
   const body = () => {
     const p = pendingUpdateInfo(); const cur = changelogFor(APP_VERSION);
     let h = '';
-    if (p) h += '<div class="wn-update" data-testid="wn-update"><div><b>Version ' + escapeHtml(p.version) + ' is ready</b><span>You have ' + APP_VERSION + '</span></div><button class="btn primary sm" data-wn-update data-testid="wn-update-btn">Update</button></div>' + (p.notes.length ? '<h4 class="wn-h">Coming in ' + escapeHtml(p.version) + '</h4>' + notesList(p.notes) : '');
+    if (p) h += '<div class="wn-update" data-testid="wn-update"><div><b>Version ' + escapeHtml(p.version) + ' is ready</b><span>You have ' + APP_VERSION + (p.buildTime ? ' · released ' + escapeHtml(localStamp(p.buildTime)) : '') + '</span></div><button class="btn primary sm" data-wn-update data-testid="wn-update-btn">Update</button></div>' + (p.notes.length ? '<h4 class="wn-h">Coming in ' + escapeHtml(p.version) + '</h4>' + notesList(p.notes) : '');
     if (all) h += CHANGELOG.map((e) => '<h4 class="wn-h">v' + escapeHtml(e.version) + (e.version === APP_VERSION ? ' <span class="wn-tag">you have this</span>' : '') + '</h4>' + notesList(e.notes)).join('');
     else h += '<h4 class="wn-h">v' + APP_VERSION + ' · this version</h4>' + (cur ? notesList(cur.notes) : '<p class="muted">No notes were recorded for this release.</p>');
-    h += '<div class="wn-foot"><span>' + (all ? CHANGELOG.length + ' releases · newest first' : 'Version ' + APP_VERSION) + '</span><span class="wn-links"><button class="linkbtn" data-wn-check data-testid="wn-check">Check for updates</button><button class="linkbtn" data-wn-toggle data-testid="wn-toggle">' + (all ? 'This release' : 'All releases') + '</button></span></div>';
+    h += '<div class="wn-foot"><span>' + (all ? CHANGELOG.length + ' releases · newest first' : 'Version ' + APP_VERSION + (releaseLabel() ? ' · Released ' + escapeHtml(releaseLabel()) : '')) + '</span><span class="wn-links"><button class="linkbtn" data-wn-check data-testid="wn-check">Check for updates</button><button class="linkbtn" data-wn-toggle data-testid="wn-toggle">' + (all ? 'This release' : 'All releases') + '</button></span></div>';
     return h;
   };
   await modal({ title: "What's new", testid: 'whatsnew', wide: true, body: '<div class="wn" data-wn>' + body() + '</div>', actions: [{ id: 'close', label: 'Close', primary: true }],

@@ -26,14 +26,17 @@ function swPrecache() {
       writeFileSync(swPath, src);
       // version.json: what the running app polls to learn a newer build is live (never precached, never cached by the SW)
       const entry = CHANGELOG.find((e) => e.version === APP_VERSION);
-      writeFileSync(join(outDir, 'version.json'), JSON.stringify({ version: APP_VERSION, build, buildTime: new Date().toISOString(), minSafeVersion: MIN_SAFE_VERSION, notes: entry ? entry.notes : [] }) + '\n');
+      writeFileSync(join(outDir, 'version.json'), JSON.stringify({ version: APP_VERSION, build, buildTime: BUILD_TIME, minSafeVersion: MIN_SAFE_VERSION, notes: entry ? entry.notes : [] }) + '\n');
     },
   };
 }
 
+// One build moment, used for the page's release stamp and version.json alike (absolute ISO time, shown in each device's own zone)
+const BUILD_TIME = new Date().toISOString();
+
 export default defineConfig({
   base: './',
-  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION), __BUILD_TIME__: JSON.stringify(BUILD_TIME) },
   plugins: [swPrecache()],
   build: { target: 'es2020', sourcemap: false },
   test: { include: ['tests/unit/**/*.test.js'], environment: 'node' },
