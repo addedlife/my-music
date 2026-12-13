@@ -1,8 +1,8 @@
 // App-shell service worker: offline launch. Never caches Google APIs or audio (audio lives in IndexedDB).
 // The build fills PRECACHE with every built file (see vite.config.js), so the very first online
 // visit caches the whole app shell and the next launch works with no network at all.
-const BUILD = '7e37bff81b20';
-const PRECACHE = ["./assets/index-COUONJAY.css","./assets/index-D3bBlCQZ.js","./icon-192.png","./icon-512.png","./index.html","./manifest.webmanifest","./robots.txt"];
+const BUILD = '8127b9c554ed';
+const PRECACHE = ["./assets/index-CHkvij1j.js","./assets/index-DHMWzL3D.css","./icon-192.png","./icon-512.png","./index.html","./manifest.webmanifest","./robots.txt"];
 const CACHE = 'dmp-shell-' + BUILD;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll([...new Set([...SHELL, ...PRECACHE])])).then(() => self.skipWaiting())); });
