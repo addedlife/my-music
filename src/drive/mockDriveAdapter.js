@@ -43,8 +43,9 @@ const STATE_KEY = 'dmp-mock-drive:player-state';
 const EXTRA_KEY = 'dmp-mock-drive:library-extra';
 
 export class MockDriveAdapter extends EventTarget {
-  constructor({ latency = 40 } = {}) {
+  constructor({ latency = 40, real = false } = {}) {
     super();
+    this.real = real; // ?demo=real: local-only fixture mode; index + audio are fetched from ./__real__/ (never shipped)
     this.kind = 'mock'; this.latency = latency; this.cache = new Map();
     this.index = { version: 1, generatedAt: '2026-01-01T00:00:00Z', tracks: mockTracks() };
   }
@@ -54,9 +55,19 @@ export class MockDriveAdapter extends EventTarget {
   async connect() {}
   disconnect() {}
   async getIndexMeta() { await abortableSleep(this.latency); return { id: 'mock-index', modifiedTime: '2026-01-01T00:00:00.000Z', md5Checksum: 'mock-v1' }; }
-  async downloadJson() { await abortableSleep(this.latency); return JSON.parse(JSON.stringify(this.index)); }
+  async downloadJson() {
+    await abortableSleep(this.latency);
+    if (this.real) { const r = await fetch('./__real__/index.json'); if (!r.ok) throw new Error('fixture index missing'); this.index = await r.json(); }
+    return JSON.parse(JSON.stringify(this.index));
+  }
   async fetchAudio(fileId, signal) {
     await abortableSleep(this.latency, signal);
+    if (this.real) {
+      const t = this.index.tracks.find((x) => x.fileId === fileId);
+      const r = await fetch('./__real__/audio/' + encodeURIComponent(t ? t.filename : fileId), { signal });
+      if (!r.ok) throw new Error('Could not load song (' + r.status + ')');
+      return r.blob();
+    }
     if (!this.cache.has(fileId)) {
       const n = parseInt(String(fileId).replace(/\D/g, ''), 10) || 1;
       this.cache.set(fileId, makeToneWav({ seconds: 1.5, freq: 330 + (n % 12) * 22 }));

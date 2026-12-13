@@ -61,7 +61,7 @@ export function sortTracks(tracks, sort, stateTracks = {}) {
 }
 
 export const SMART_VIEWS = [
-  { id: 'top-rated', name: 'Top Rated', desc: '4–5★ songs', icon: 'star' },
+  { id: 'top-rated', name: 'Top Rated', desc: 'Rated 4–5★', icon: 'star' },
   { id: 'most-played', name: 'Most Played', desc: 'Your heavy rotation', icon: 'chart' },
   { id: 'recent', name: 'Recently Played', desc: 'Latest listens', icon: 'clock' },
   { id: 'unplayed', name: 'Unplayed', desc: 'Not heard yet', icon: 'sparkle' },

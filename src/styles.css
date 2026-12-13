@@ -352,3 +352,14 @@ textarea.field{padding:12px;height:auto}
  .np-tools .chip.icon-sm{width:44px;padding:0;justify-content:center}
  .np-tools .chip.icon-sm span{display:none}
 }
+/* real-data polish: long bracketed producer notes are stage directions, not headings */
+.lyr-dir{margin:10px 0 2px;font-size:12.5px;line-height:1.5;font-style:italic;color:var(--mut);font-weight:500;max-width:60ch}
+.lyr-h{margin-top:20px}
+.pills-q{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+@media (min-width:641px){.pills-q{-webkit-mask-image:none;mask-image:none}}
+/* metrics layout polish */
+@media (min-width:900px){.m-grid{grid-auto-flow:dense}.m-grid>.panel:nth-child(2){grid-row:span 2}}
+@media (max-width:640px){.stat-grid{grid-template-columns:1fr 1fr}.stat-grid .stat:last-child:nth-child(odd){grid-column:1/-1}}
+/* metrics: masonry columns instead of a rigid grid (no empty holes) */
+.m-grid{display:block;columns:2 320px;column-gap:14px}
+.m-grid>.panel{break-inside:avoid;margin:0 0 14px;grid-row:auto!important}

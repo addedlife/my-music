@@ -15,10 +15,11 @@ import { mountPlayer } from './ui/player.js';
 import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
 
 const params = new URLSearchParams(location.search);
-const DEMO = params.get('demo') === '1';
-idb.setDbName(DEMO ? 'dmp-demo' : 'dmp');
+const DEMO_MODE = params.get('demo');
+const DEMO = DEMO_MODE === '1' || DEMO_MODE === 'real';
+idb.setDbName(DEMO_MODE === 'real' ? 'dmp-real' : DEMO ? 'dmp-demo' : 'dmp');
 const setupImported = consumeSetupHash();
-const adapter = DEMO ? new MockDriveAdapter() : new GoogleDriveAdapter(getConfig());
+const adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
 const sync = new SyncManager({ adapter, store });
 const downloads = new DownloadManager({ adapter, store, concurrency: 3 });
 
