@@ -1,0 +1,301 @@
+import { PlaySession, listenDelta } from './playTracker.js';
+import { makeToneWav } from '../drive/wav.js';
+
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+export const SLEEP_OPTIONS = [
+  { id: 'off', label: 'Off' }, { id: '15', label: '15 minutes' }, { id: '30', label: '30 minutes' }, { id: '60', label: '60 minutes' }, { id: 'track', label: 'End of track' },
+];
+
+function shuffleArr(a) { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; }
+
+export class PlayerEngine extends EventTarget {
+  constructor({ getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, onError }) {
+    super();
+    Object.assign(this, { getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onDuration, artworkUrl, onError });
+    // ONE persistent <audio> element for the whole app lifetime.
+    const a = document.createElement('audio');
+    a.id = 'dmp-audio'; a.preload = 'auto'; a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', '');
+    document.body.appendChild(a);
+    this.audio = a;
+    this.queue = []; this.baseQueue = []; this.index = -1;
+    this.shuffle = false; this.repeat = 'off'; this.rate = 1; this.sleep = 'off'; this.sleepEndsAt = 0; this.sleepTimer = null;
+    this.current = null; this.currentUrl = null; this.prefetched = null; this.prefetching = null; this.fetchCtl = null;
+    this.loading = false; this.lastError = '';
+    this.unlockUrl = null;
+    this.bind();
+    this.setupMediaSession();
+  }
+
+  bind() {
+    const a = this.audio;
+    const unlock = () => {
+      if (a.src) return;
+      try {
+        this.unlockUrl = URL.createObjectURL(makeToneWav({ seconds: 0.05, volume: 0 }));
+        a.src = this.unlockUrl;
+        const p = a.play();
+        if (p) p.then(() => { if (a.src === this.unlockUrl) a.pause(); }).catch(() => {});
+      } catch {}
+    };
+    document.addEventListener('pointerdown', unlock, { once: true, capture: true });
+    document.addEventListener('keydown', unlock, { once: true, capture: true });
+    a.addEventListener('timeupdate', () => this.onTime());
+    a.addEventListener('seeked', () => { if (this.current) this.current.lastTime = a.currentTime; this.updatePosition(); this.emitTime(); });
+    a.addEventListener('loadedmetadata', () => {
+      if (this.current && a.src === this.currentUrl) {
+        this.current.session.setDuration(a.duration);
+        this.onDuration && this.onDuration(this.current.id, a.duration);
+      }
+      this.updatePosition(); this.emitChange();
+    });
+    a.addEventListener('ratechange', () => this.updatePosition());
+    a.addEventListener('play', () => this.emitChange());
+    a.addEventListener('pause', () => { this.commitListen(); this.emitChange(); });
+    a.addEventListener('ended', () => this.onEnded());
+    a.addEventListener('error', () => {
+      if (!this.current || a.src !== this.currentUrl) return;
+      this.lastError = 'This song could not be played';
+      this.onError && this.onError(this.lastError);
+      this.emitChange();
+    });
+    window.addEventListener('pagehide', () => this.commitListen());
+  }
+
+  get track() { return this.current ? this.getTrack(this.current.id) : null; }
+  get currentId() { return this.current ? this.current.id : null; }
+  get isPlaying() { return !!this.current && !this.audio.paused && !this.audio.ended; }
+  get duration() { const d = this.audio.duration; return Number.isFinite(d) ? d : (this.track ? this.track.durationSec : 0); }
+  get currentTime() { return this.audio.currentTime || 0; }
+
+  emitChange() { this.dispatchEvent(new Event('change')); }
+  emitTime() { this.dispatchEvent(new Event('time')); }
+
+  // ---------- queue ----------
+  playList(ids, startIndex = 0, { shuffle } = {}) {
+    if (!ids.length) return;
+    if (shuffle !== undefined) this.shuffle = shuffle;
+    this.baseQueue = ids.slice();
+    const startId = ids[Math.max(0, Math.min(startIndex, ids.length - 1))];
+    if (this.shuffle) {
+      const pick = shuffle && startIndex === 0 ? ids[Math.floor(Math.random() * ids.length)] : startId;
+      this.queue = [pick, ...shuffleArr(ids.filter((x) => x !== pick))];
+      this.loadIndex(0, 'change');
+    } else {
+      this.queue = ids.slice();
+      this.loadIndex(ids.indexOf(startId), 'change');
+    }
+  }
+  playNext(id) {
+    if (!this.current) { this.playList([id]); return; }
+    this.queue.splice(this.index + 1, 0, id);
+    const bi = this.baseQueue.indexOf(this.current.id);
+    this.baseQueue.splice(bi + 1, 0, id);
+    this.invalidatePrefetch(); this.emitChange();
+  }
+  addToQueue(id) {
+    if (!this.current) { this.playList([id]); return; }
+    this.queue.push(id); this.baseQueue.push(id);
+    this.invalidatePrefetch(); this.emitChange();
+  }
+  removeFromQueue(pos) {
+    if (pos === this.index || pos < 0 || pos >= this.queue.length) return;
+    const [id] = this.queue.splice(pos, 1);
+    if (pos < this.index) this.index--;
+    const bi = this.baseQueue.indexOf(id); if (bi >= 0) this.baseQueue.splice(bi, 1);
+    this.invalidatePrefetch(); this.emitChange();
+  }
+  jumpTo(pos) { if (pos >= 0 && pos < this.queue.length) this.loadIndex(pos, 'skip'); }
+  upNext() { return this.queue.slice(this.index + 1); }
+
+  toggleShuffle() {
+    this.shuffle = !this.shuffle;
+    if (this.current) {
+      const cur = this.current.id;
+      if (this.shuffle) { this.queue = [cur, ...shuffleArr(this.baseQueue.filter((x) => x !== cur))]; this.index = 0; }
+      else { this.queue = this.baseQueue.slice(); this.index = Math.max(0, this.queue.indexOf(cur)); }
+    }
+    this.invalidatePrefetch(); this.emitChange();
+  }
+  cycleRepeat() { this.repeat = this.repeat === 'off' ? 'all' : this.repeat === 'all' ? 'one' : 'off'; this.invalidatePrefetch(); this.emitChange(); }
+  setRate(r) { this.rate = r; this.audio.defaultPlaybackRate = r; this.audio.playbackRate = r; this.emitChange(); }
+  setSleep(mode) {
+    clearTimeout(this.sleepTimer); this.sleepTimer = null; this.sleep = mode; this.sleepEndsAt = 0;
+    const mins = Number(mode);
+    if (mins > 0) {
+      this.sleepEndsAt = Date.now() + mins * 60000;
+      this.sleepTimer = setTimeout(() => { this.pause(); this.sleep = 'off'; this.sleepEndsAt = 0; this.emitChange(); }, mins * 60000);
+    }
+    this.emitChange();
+  }
+
+  nextIndex() {
+    if (this.index + 1 < this.queue.length) return this.index + 1;
+    if (this.repeat === 'all' && this.queue.length) return 0;
+    return -1;
+  }
+
+  // ---------- loading ----------
+  finalize(reason) {
+    if (!this.current) return;
+    const s = this.current.session;
+    this.commitListen();
+    if (reason === 'skip' && s.isSkip()) this.onSkip && this.onSkip(this.current.id, s.listened);
+  }
+  commitListen() {
+    if (!this.current) return;
+    const d = this.current.session.takeUncommittedListen();
+    if (d > 0) this.onListen && this.onListen(this.current.id, d);
+  }
+
+  loadIndex(i, reason = 'change', { autoplay = true } = {}) {
+    if (i < 0 || i >= this.queue.length) return;
+    this.finalize(reason);
+    if (this.fetchCtl) this.fetchCtl.abort(); // cancel any in-flight stream fetch
+    const ctl = new AbortController(); this.fetchCtl = ctl;
+    const id = this.queue[i];
+    this.index = i;
+    const track = this.getTrack(id);
+    this.current = { id, session: new PlaySession(id, track ? track.durationSec : 0), lastTime: 0 };
+    this.lastError = '';
+    this.updateMetadata();
+    if (this.prefetched && this.prefetched.id === id) {
+      // Synchronous fast path: keeps background advance working when the screen is locked.
+      const url = this.prefetched.url; this.prefetched = null;
+      this.setSrc(url, autoplay);
+      return;
+    }
+    this.loading = true; this.emitChange();
+    this.resolveBlob(track || { fileId: id }, ctl.signal).then((blob) => {
+      if (ctl.signal.aborted) return;
+      this.setSrc(URL.createObjectURL(blob), autoplay);
+    }).catch((e) => {
+      if (ctl.signal.aborted || (e && e.name === 'AbortError')) return;
+      this.loading = false; this.lastError = (e && e.message) || 'Could not load song';
+      this.onError && this.onError(this.lastError, e);
+      this.emitChange();
+    });
+  }
+
+  setSrc(url, autoplay) {
+    const old = this.currentUrl;
+    this.currentUrl = url; this.loading = false;
+    this.audio.src = url;
+    this.audio.defaultPlaybackRate = this.rate; this.audio.playbackRate = this.rate;
+    if (old && old !== url) URL.revokeObjectURL(old);
+    if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
+    if (autoplay) { const p = this.audio.play(); if (p) p.catch((e) => { if (e && e.name !== 'AbortError') { this.lastError = 'Tap play to start'; this.emitChange(); } }); }
+    this.emitChange();
+    this.maybePrefetchFromCache();
+  }
+
+  invalidatePrefetch() {
+    const ni = this.nextIndex();
+    const want = ni >= 0 ? this.queue[ni] : null;
+    if (this.prefetched && this.prefetched.id !== want) { URL.revokeObjectURL(this.prefetched.url); this.prefetched = null; }
+    if (this.prefetching && this.prefetching.id !== want) { this.prefetching.ctl.abort(); this.prefetching = null; }
+    this.maybePrefetchFromCache();
+  }
+
+  async maybePrefetchFromCache() {
+    const ni = this.nextIndex(); if (ni < 0) return;
+    const id = this.queue[ni];
+    if (this.repeat === 'one' || (this.current && id === this.current.id)) return;
+    try { if (this.isCached && (await this.isCached(id))) this.prefetch(); } catch {}
+  }
+
+  prefetch() {
+    const ni = this.nextIndex(); if (ni < 0) return;
+    const id = this.queue[ni];
+    if (this.current && id === this.current.id) return;
+    if ((this.prefetched && this.prefetched.id === id) || (this.prefetching && this.prefetching.id === id)) return;
+    const ctl = new AbortController();
+    this.prefetching = { id, ctl };
+    this.resolveBlob(this.getTrack(id) || { fileId: id }, ctl.signal).then((blob) => {
+      if (ctl.signal.aborted) return;
+      if (this.prefetched) URL.revokeObjectURL(this.prefetched.url);
+      this.prefetched = { id, url: URL.createObjectURL(blob) };
+    }).catch(() => {}).finally(() => { if (this.prefetching && this.prefetching.ctl === ctl) this.prefetching = null; });
+  }
+
+  onTime() {
+    const a = this.audio;
+    if (!this.current || a.src !== this.currentUrl) return;
+    const t = a.currentTime;
+    if (!a.paused && !a.seeking) this.current.session.addListened(listenDelta(this.current.lastTime, t));
+    this.current.lastTime = t;
+    const s = this.current.session;
+    if (s.shouldCountPlay()) { s.markCounted(); this.commitListen(); this.onPlay && this.onPlay(this.current.id, s.listened); }
+    if (a.duration > 0 && t / a.duration >= 0.7 && this.repeat !== 'one') this.prefetch();
+    this.emitTime();
+  }
+
+  onEnded() {
+    if (!this.current) return;
+    if (this.sleep === 'track') { this.finalize('ended'); this.sleep = 'off'; this.emitChange(); return; }
+    if (this.repeat === 'one') {
+      this.finalize('ended');
+      this.current.session = new PlaySession(this.current.id, this.audio.duration);
+      this.current.lastTime = 0;
+      this.audio.currentTime = 0; this.audio.play().catch(() => {});
+      return;
+    }
+    const ni = this.nextIndex();
+    if (ni < 0) { this.finalize('ended'); this.emitChange(); return; }
+    this.loadIndex(ni, 'ended');
+  }
+
+  // ---------- transport ----------
+  play() {
+    if (!this.current) return;
+    if (!this.currentUrl) { this.loadIndex(this.index, 'change'); return; }
+    if (this.audio.ended) this.audio.currentTime = 0;
+    this.audio.play().catch(() => {});
+  }
+  pause() { this.audio.pause(); }
+  toggle() { this.isPlaying ? this.pause() : this.play(); }
+  next() {
+    const ni = this.index + 1 < this.queue.length ? this.index + 1 : (this.queue.length ? 0 : -1);
+    if (ni >= 0) this.loadIndex(ni, 'skip');
+  }
+  prev() {
+    if (this.audio.currentTime > 3 || this.index <= 0 && this.repeat !== 'all') { this.seek(0); return; }
+    this.loadIndex(this.index > 0 ? this.index - 1 : this.queue.length - 1, 'skip');
+  }
+  seek(sec) {
+    const d = this.duration;
+    const t = Math.max(0, Math.min(Number(sec) || 0, d > 0 ? d - 0.05 : 0));
+    if (this.current) this.current.lastTime = t;
+    try { this.audio.currentTime = t; } catch {}
+  }
+  seekBy(delta) { this.seek(this.audio.currentTime + delta); }
+
+  // ---------- media session ----------
+  setupMediaSession() {
+    const ms = navigator.mediaSession; if (!ms) return;
+    const h = {
+      play: () => this.play(), pause: () => this.pause(),
+      previoustrack: () => this.prev(), nexttrack: () => this.next(),
+      seekto: (d) => { if (d && d.seekTime != null) this.seek(d.seekTime); },
+      seekbackward: (d) => this.seekBy(-((d && d.seekOffset) || 10)),
+      seekforward: (d) => this.seekBy((d && d.seekOffset) || 10),
+    };
+    for (const [k, fn] of Object.entries(h)) { try { ms.setActionHandler(k, fn); } catch {} }
+  }
+  updateMetadata() {
+    const ms = navigator.mediaSession; const t = this.track;
+    if (!ms || !t || typeof MediaMetadata === 'undefined') return;
+    try {
+      ms.metadata = new MediaMetadata({
+        title: t.title, artist: (t.model || 'My Library').replace(/\s*\(.*\)$/, ''), album: t.archive || 'Library',
+        artwork: [{ src: this.artworkUrl(192), sizes: '192x192', type: 'image/png' }, { src: this.artworkUrl(512), sizes: '512x512', type: 'image/png' }],
+      });
+    } catch {}
+  }
+  updatePosition() {
+    const ms = navigator.mediaSession; const a = this.audio;
+    if (!ms || !ms.setPositionState) return;
+    try {
+      if (Number.isFinite(a.duration) && a.duration > 0) ms.setPositionState({ duration: a.duration, playbackRate: a.playbackRate || 1, position: Math.min(a.currentTime, a.duration) });
+    } catch {}
+  }
+}

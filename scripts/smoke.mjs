@@ -1,0 +1,14 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ channel: 'chrome' });
+const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
+const errs = []; p.on('pageerror', (e) => errs.push('PAGE ' + e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push('CONSOLE ' + m.text()); });
+await p.goto('http://127.0.0.1:4174/?demo=1');
+await p.waitForSelector('[data-testid=track-row]', { timeout: 8000 }).catch(() => {});
+console.log('rows', await p.locator('[data-testid=track-row]').count());
+await p.locator('[data-testid=track-row]').first().locator('.row-meta').click();
+await p.waitForTimeout(800);
+await p.locator('[data-testid=mini-open]').click();
+await p.waitForTimeout(500);
+console.log('np', await p.locator('[data-testid=np-title]').textContent());
+console.log(errs.join('\n'));
+await b.close();

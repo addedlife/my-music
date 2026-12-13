@@ -1,0 +1,167 @@
+import { AuthRequiredError, DriveError, abortableSleep, backoffDelay } from './adapter.js';
+
+const API = 'https://www.googleapis.com/drive/v3';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+const GIS_SRC = 'https://accounts.google.com/gsi/client';
+export const BASE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
+export const APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const TOKEN_KEY = 'dmp:token';
+const APPDATA_KEY = 'dmp:useAppData';
+const STATE_ID_KEY = 'dmp:stateFileId';
+const STATE_NAME = 'player-state.json';
+const INDEX_NAME = 'library-index.json';
+
+let gisPromise = null;
+export function loadGis() {
+  if (typeof window !== 'undefined' && window.google && window.google.accounts && window.google.accounts.oauth2) return Promise.resolve();
+  if (!gisPromise) gisPromise = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = GIS_SRC; s.async = true; s.defer = true;
+    s.onload = () => res(); s.onerror = () => { gisPromise = null; rej(new Error('Could not load Google sign-in')); };
+    document.head.appendChild(s);
+  });
+  return gisPromise;
+}
+
+const q = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+export class GoogleDriveAdapter extends EventTarget {
+  constructor({ clientId = '', folderId = '' } = {}) {
+    super();
+    this.kind = 'google';
+    this.clientId = clientId; this.folderId = folderId;
+    this.token = null; this.tokenExpiry = 0;
+    this.mp3FolderId = null;
+    try {
+      const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
+      if (t && t.expiry > Date.now() + 60000) { this.token = t.token; this.tokenExpiry = t.expiry; }
+    } catch {}
+  }
+  isConfigured() { return !!(this.clientId && this.folderId); }
+  hasValidToken() { return !!this.token && Date.now() < this.tokenExpiry - 60000; }
+  get useAppData() { return localStorage.getItem(APPDATA_KEY) === '1'; }
+  scopes() { return BASE_SCOPES + (this.useAppData ? ' ' + APPDATA_SCOPE : ''); }
+  preload() { if (this.isConfigured()) loadGis().catch(() => {}); }
+
+  // Must be called from a user gesture. GIS is preloaded at boot so the popup opens synchronously.
+  connect({ prompt } = {}) {
+    if (!this.isConfigured()) return Promise.reject(new Error('Set up your Client ID and Folder ID first'));
+    const start = () => new Promise((res, rej) => {
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: this.clientId,
+        scope: this.scopes(),
+        callback: (resp) => {
+          if (resp.error) { rej(new Error(resp.error_description || resp.error)); return; }
+          this.token = resp.access_token;
+          this.tokenExpiry = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+          try { sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token: this.token, expiry: this.tokenExpiry })); } catch {}
+          localStorage.setItem('dmp:consented', '1');
+          this.dispatchEvent(new Event('authchange'));
+          res();
+        },
+        error_callback: (e) => rej(new Error((e && e.type) || 'Sign-in was closed')),
+      });
+      client.requestAccessToken({ prompt: prompt ?? (localStorage.getItem('dmp:consented') ? '' : 'consent') });
+    });
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) return start();
+    return loadGis().then(start);
+  }
+
+  disconnect() {
+    const t = this.token;
+    this.clearToken();
+    try { if (t && window.google) window.google.accounts.oauth2.revoke(t, () => {}); } catch {}
+  }
+  clearToken() {
+    this.token = null; this.tokenExpiry = 0;
+    try { sessionStorage.removeItem(TOKEN_KEY); } catch {}
+    this.dispatchEvent(new Event('authchange'));
+  }
+
+  async request(url, opts = {}, { signal, retries = 5 } = {}) {
+    for (let attempt = 0; ; attempt++) {
+      if (!this.hasValidToken()) { this.dispatchEvent(new Event('authrequired')); throw new AuthRequiredError(); }
+      const res = await fetch(url, { ...opts, signal, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + this.token } });
+      if (res.status === 401) { this.clearToken(); this.dispatchEvent(new Event('authrequired')); throw new AuthRequiredError(); }
+      let retryable = res.status === 429 || res.status >= 500;
+      if (res.status === 403) {
+        const txt = await res.clone().text().catch(() => '');
+        if (/rateLimitExceeded|userRateLimitExceeded/.test(txt)) retryable = true;
+      }
+      if (retryable && attempt < retries) { await abortableSleep(backoffDelay(attempt), signal); continue; }
+      if (!res.ok) throw new DriveError(res.status, (await res.text().catch(() => '')).slice(0, 300) || 'Drive error ' + res.status);
+      return res;
+    }
+  }
+  async json(url, opts, o) { return (await this.request(url, opts, o)).json(); }
+
+  async listAll(qs, fields = 'id,name,size,createdTime,modifiedTime,md5Checksum,mimeType', extra = '') {
+    const out = []; let pageToken = '';
+    do {
+      const u = API + '/files?q=' + encodeURIComponent(qs) + '&pageSize=1000&fields=' + encodeURIComponent('nextPageToken,files(' + fields + ')') + extra + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+      const r = await this.json(u);
+      out.push(...(r.files || [])); pageToken = r.nextPageToken || '';
+    } while (pageToken);
+    return out;
+  }
+
+  async getIndexMeta() {
+    const files = await this.listAll("'" + q(this.folderId) + "' in parents and name = '" + INDEX_NAME + "' and trashed = false");
+    files.sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+    return files[0] || null;
+  }
+  async downloadJson(id, signal) { return this.json(API + '/files/' + encodeURIComponent(id) + '?alt=media', {}, { signal }); }
+  async fetchAudio(fileId, signal) {
+    const res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', {}, { signal, retries: 3 });
+    return res.blob();
+  }
+  async listMp3Files() {
+    if (!this.mp3FolderId) {
+      const f = await this.listAll("'" + q(this.folderId) + "' in parents and name = 'MP3s' and mimeType = 'application/vnd.google-apps.folder' and trashed = false", 'id,name');
+      this.mp3FolderId = f[0] ? f[0].id : this.folderId;
+    }
+    const files = await this.listAll("'" + q(this.mp3FolderId) + "' in parents and trashed = false and (mimeType contains 'audio/' or name contains '.mp3')");
+    return files.filter((x) => /\.mp3$/i.test(x.name) || /^audio\//.test(x.mimeType || ''));
+  }
+
+  async getStateMeta() {
+    const cached = localStorage.getItem(STATE_ID_KEY);
+    if (cached) {
+      try {
+        const m = await this.json(API + '/files/' + encodeURIComponent(cached) + '?fields=id,modifiedTime,trashed');
+        if (!m.trashed) return m;
+      } catch (e) { if (e.name === 'AuthRequiredError') throw e; }
+      localStorage.removeItem(STATE_ID_KEY);
+    }
+    const files = this.useAppData
+      ? await this.listAll("name = '" + STATE_NAME + "' and trashed = false", 'id,modifiedTime', '&spaces=appDataFolder')
+      : await this.listAll("'" + q(this.folderId) + "' in parents and name = '" + STATE_NAME + "' and trashed = false", 'id,modifiedTime');
+    files.sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+    if (files[0]) localStorage.setItem(STATE_ID_KEY, files[0].id);
+    return files[0] || null;
+  }
+  async readState(id) { return this.downloadJson(id); }
+  async writeState(state, id) {
+    const body = JSON.stringify(state);
+    if (id) {
+      const r = await this.json(UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      return r;
+    }
+    const boundary = 'dmp' + Math.random().toString(36).slice(2);
+    const meta = { name: STATE_NAME, mimeType: 'application/json', parents: [this.useAppData ? 'appDataFolder' : this.folderId] };
+    const multipart = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + body + '\r\n--' + boundary + '--';
+    try {
+      const r = await this.json(UPLOAD + '/files?uploadType=multipart&fields=id,modifiedTime', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: multipart });
+      localStorage.setItem(STATE_ID_KEY, r.id);
+      return r;
+    } catch (e) {
+      if (e.name === 'DriveError' && (e.status === 403 || e.status === 404) && !this.useAppData) {
+        // Folder create refused with drive.file: fall back to the hidden appDataFolder (needs one reconnect).
+        localStorage.setItem(APPDATA_KEY, '1');
+        this.clearToken();
+        throw new AuthRequiredError('Reconnect once to finish setting up sync storage');
+      }
+      throw e;
+    }
+  }
+}

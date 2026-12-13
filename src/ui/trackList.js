@@ -1,0 +1,75 @@
+import { icon } from './icons.js';
+import { artHtml, starsHtml } from './components.js';
+import { escapeHtml, shortModel } from '../utils/normalize.js';
+
+export const ROW_H = 64;
+
+// Windowed list: only the visible rows (+overscan) are in the DOM, so 700+ rows stay 60fps.
+export class VirtualList {
+  constructor({ scroller, host, rowHeight = ROW_H, renderRow, overscan = 8 }) {
+    Object.assign(this, { scroller, host, rowHeight, renderRow, overscan });
+    this.items = []; this.range = [-1, -1];
+    host.classList.add('vlist');
+    this.inner = document.createElement('div'); this.inner.className = 'vinner';
+    host.appendChild(this.inner);
+    this.onScroll = () => { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.render(); }); };
+    scroller.addEventListener('scroll', this.onScroll, { passive: true });
+    this.ro = new ResizeObserver(() => this.render(true)); this.ro.observe(scroller);
+  }
+  setItems(items) { this.items = items; this.host.style.height = items.length * this.rowHeight + 'px'; this.render(true); }
+  refresh() { this.render(true); }
+  render(force = false) {
+    const st = this.scroller.scrollTop - this.host.offsetTop;
+    const h = this.scroller.clientHeight || 800;
+    const n = this.items.length;
+    const start = Math.max(0, Math.floor(st / this.rowHeight) - this.overscan);
+    const end = Math.min(n, Math.ceil((st + h) / this.rowHeight) + this.overscan);
+    if (!force && start === this.range[0] && end === this.range[1]) return;
+    this.range = [start, end];
+    let html = '';
+    for (let i = start; i < end; i++) html += '<div class="vrow" style="transform:translateY(' + i * this.rowHeight + 'px)" data-index="' + i + '">' + this.renderRow(this.items[i], i) + '</div>';
+    this.inner.innerHTML = html;
+  }
+  destroy() { this.scroller.removeEventListener('scroll', this.onScroll); this.ro.disconnect(); }
+}
+
+export function trackRowHtml(t, ctx, { removable = false } = {}) {
+  const st = ctx.store.stats(t.fileId);
+  const isCur = ctx.engine.currentId === t.fileId;
+  const playing = isCur && ctx.engine.isPlaying;
+  const off = ctx.store.offline.has(t.fileId);
+  const dling = ctx.store.downloading.has(t.fileId);
+  const sub = [shortModel(t.model), t.archive].filter(Boolean).map(escapeHtml).join(' · ');
+  const dl = off ? '<button class="ic dl on" data-act="dl" aria-label="Downloaded — remove" title="Saved offline" data-testid="row-offline">' + icon('offline', 20) + '</button>'
+    : dling ? '<button class="ic dl busy" data-act="dl" aria-label="Downloading">' + '<span class="spinner"></span></button>'
+    : '<button class="ic dl" data-act="dl" aria-label="Download for offline" data-testid="row-download">' + icon('download', 19) + '</button>';
+  return '<div class="row' + (isCur ? ' current' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
+    '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', playing) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
+    '<div class="row-meta" data-act="play"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + (st.plays ? ' · <span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '') + '</div></div>' +
+    starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
+    '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
+    dl +
+    '<span class="row-dur">' + escapeHtml(t.durationText || '') + '</span>' +
+    (removable ? '<button class="ic" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('x', 17) + '</button>' : '') +
+    '<button class="ic more" data-act="more" aria-label="More actions" data-testid="row-more">' + icon('more', 19) + '</button>' +
+    '</div>';
+}
+
+// Wire delegated row actions for a list host.
+export function bindRowActions(host, ctx, getList, extra = {}) {
+  host.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]'); if (!btn) return;
+    const row = btn.closest('.row'); if (!row) return;
+    const id = row.dataset.id; const act = btn.dataset.act;
+    e.stopPropagation();
+    if (act === 'play') {
+      if (ctx.engine.currentId === id) { ctx.engine.toggle(); return; }
+      const ids = getList().map((t) => t.fileId);
+      ctx.engine.playList(ids, Math.max(0, ids.indexOf(id)), { shuffle: false });
+    } else if (act === 'rate') ctx.actions.rate(id, Number(btn.dataset.v));
+    else if (act === 'like') ctx.actions.toggleLike(id);
+    else if (act === 'dl') ctx.actions.toggleDownload(id);
+    else if (act === 'more') ctx.actions.trackMenu(btn, id, extra);
+    else if (act === 'remove' && extra.onRemove) extra.onRemove(id);
+  });
+}

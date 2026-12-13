@@ -1,0 +1,212 @@
+import './styles.css';
+import * as idb from './storage/idb.js';
+import { store } from './state/store.js';
+import * as C from './state/crdt.js';
+import { MockDriveAdapter } from './drive/mockDriveAdapter.js';
+import { GoogleDriveAdapter } from './drive/googleDriveAdapter.js';
+import { SyncManager } from './sync/syncManager.js';
+import { DownloadManager } from './offline/downloadManager.js';
+import { PlayerEngine } from './audio/playerEngine.js';
+import { filterTracks, sortTracks, defaultFilters } from './library/query.js';
+import { icon } from './ui/icons.js';
+import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
+import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
+import { mountPlayer } from './ui/player.js';
+import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
+
+const params = new URLSearchParams(location.search);
+const DEMO = params.get('demo') === '1';
+idb.setDbName(DEMO ? 'dmp-demo' : 'dmp');
+const setupImported = consumeSetupHash();
+const adapter = DEMO ? new MockDriveAdapter() : new GoogleDriveAdapter(getConfig());
+const sync = new SyncManager({ adapter, store });
+const downloads = new DownloadManager({ adapter, store, concurrency: 3 });
+
+const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Offline & Sync', 'sync']];
+
+const ctx = {
+  store, adapter, sync, downloads, engine: null, actions: {},
+  ui: { tab: 'library', playlistDetail: null, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
+  view: null,
+  nav(tab, detail = null) { ctx.ui.tab = tab; ctx.ui.playlistDetail = tab === 'playlists' ? detail : null; renderView(); },
+  rerender() { renderView(); },
+  refreshRows() { if (ctx.view && ctx.view.refreshRows) ctx.view.refreshRows(); },
+};
+
+function artworkUrl(size) { return new URL('./icon-' + (size >= 512 ? 512 : 192) + '.png', location.href).href; }
+
+async function resolveBlob(track, signal) {
+  const cached = await idb.getCached(track.fileId);
+  if (cached) return cached;
+  const blob = await adapter.fetchAudio(track.fileId, signal);
+  idb.putLru(track.fileId, blob).then(() => idb.lruInfo()).then((i) => { store.lruIds = new Set(i.ids); }).catch(() => {});
+  return blob;
+}
+
+// ---------- actions ----------
+const A = ctx.actions;
+A.rate = (id, v) => { const cur = store.stats(id).rating; const nv = cur === v ? 0 : v; store.mutate((s) => C.setRating(s, id, nv)); };
+A.toggleLike = (id) => { const l = !store.stats(id).liked; store.mutate((s) => C.setLiked(s, id, l)); if (l) toast('Added to Liked'); };
+A.setNotes = (id, notes) => store.mutate((s) => C.setNotes(s, id, notes));
+A.toggleDownload = async (id) => {
+  if (store.offline.has(id)) { await downloads.remove(id); toast('Removed from offline', { action: 'Undo', onAction: () => downloads.enqueue([id]) }); return; }
+  if (store.downloading.has(id)) return;
+  downloads.enqueue([id]);
+};
+A.downloadMany = async (ids, label) => {
+  const todo = ids.filter((id) => !store.offline.has(id));
+  if (!todo.length) { toast('Already saved offline'); return; }
+  const need = todo.reduce((a, id) => a + ((store.byId.get(id) || {}).size || 5e6), 0);
+  const est = await idb.storageEstimate();
+  if (est.quota && need > est.quota - est.usage) {
+    if (!(await confirmBox('Not enough space?', 'These ' + todo.length + ' songs need about ' + fmtBytes(need) + ', but only ' + fmtBytes(est.quota - est.usage) + ' looks free. Download as many as fit?', { ok: 'Download anyway' }))) return;
+  }
+  idb.requestPersist();
+  const n = downloads.enqueue(todo);
+  toast('Downloading ' + n + ' song' + (n === 1 ? '' : 's') + (label ? ' (' + label + ')' : ''));
+};
+A.currentFilteredIds = () => { const u = ctx.ui.library; return sortTracks(filterTracks(store.tracks, { query: u.query, filters: u.filters, stateTracks: store.state.tracks, offlineIds: store.offline, searchIndex: store.search }), u.sort, store.state.tracks).map((t) => t.fileId); };
+A.newPlaylist = async (withTrack) => {
+  const name = await promptText('New Playlist', { placeholder: 'Playlist name', ok: 'Create' });
+  if (!name) return null;
+  const p = store.mutate((s) => { const pl = C.createPlaylist(s, name); if (withTrack) C.addToPlaylist(s, pl.id, withTrack); return pl; });
+  toast(withTrack ? 'Added to “' + name + '”' : 'Playlist created');
+  return p;
+};
+A.removeFromPlaylist = (pid, tid) => store.mutate((s) => C.removeFromPlaylist(s, pid, tid));
+A.playlistMenu = (anchor, pid, after) => {
+  const p = store.state.playlists[pid]; if (!p) return;
+  menu(anchor, [{ id: 'play', label: 'Play', icon: 'play' }, { id: 'shuffle', label: 'Shuffle', icon: 'shuffle' }, { id: 'download', label: 'Download offline', icon: 'download' }, { sep: true }, { id: 'rename', label: 'Rename', icon: 'edit', testid: 'pl-rename' }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, testid: 'pl-delete' }], async (v) => {
+    const ids = p.trackIds.filter((id) => store.byId.has(id));
+    if (v === 'play' && ids.length) ctx.engine.playList(ids, 0, { shuffle: false });
+    if (v === 'shuffle' && ids.length) ctx.engine.playList(ids, 0, { shuffle: true });
+    if (v === 'download') A.downloadMany(ids, 'playlist');
+    if (v === 'rename') { const n = await promptText('Rename Playlist', { value: p.name }); if (n) { store.mutate((s) => C.renamePlaylist(s, pid, n)); after && after(); } }
+    if (v === 'delete') { if (await confirmBox('Delete “' + p.name + '”?', 'The songs stay in your library.', { ok: 'Delete', danger: true })) { store.mutate((s) => C.deletePlaylist(s, pid)); toast('Playlist deleted'); if (ctx.ui.playlistDetail) ctx.nav('playlists'); else after && after(); } }
+  }, { testid: 'playlist-menu' });
+};
+A.trackMenu = (anchor, id) => {
+  const pls = C.livePlaylists(store.state);
+  const off = store.offline.has(id);
+  menu(anchor, [
+    { id: 'next', label: 'Play Next', icon: 'next', testid: 'menu-play-next' },
+    { id: 'queue', label: 'Add to Queue', icon: 'queue', testid: 'menu-add-queue' },
+    { id: 'dl', label: off ? 'Remove Download' : 'Download', icon: off ? 'trash' : 'download', testid: 'menu-download' },
+    { sep: true }, { header: 'Add to playlist' },
+    ...pls.map((p) => ({ id: 'pl:' + p.id, label: p.name, icon: 'playlist', testid: 'menu-pl' })),
+    { id: 'newpl', label: 'New Playlist…', icon: 'plus', testid: 'menu-new-playlist' },
+  ], async (v) => {
+    if (v === 'next') { ctx.engine.playNext(id); toast('Playing next'); }
+    else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
+    else if (v === 'dl') A.toggleDownload(id);
+    else if (v === 'newpl') A.newPlaylist([id]);
+    else if (v.startsWith('pl:')) { const pid = v.slice(3); const n = store.mutate((s) => C.addToPlaylist(s, pid, [id])); toast(n ? 'Added to “' + store.state.playlists[pid].name + '”' : 'Already in that playlist'); }
+  }, { testid: 'track-menu' });
+};
+A.openSetup = () => openSetupModal();
+A.connect = async () => {
+  try { await adapter.connect(); toast('Connected to Google Drive'); renderBanner(); await sync.fullSync(); }
+  catch (e) { toast(e.message || 'Could not connect', { kind: 'err' }); }
+  renderBanner();
+};
+A.syncNow = async () => {
+  if (!adapter.hasValidToken()) { A.connect(); return; }
+  try { await sync.syncNow(); toast('Synced'); } catch (e) { toast(e.message || 'Sync failed', { kind: 'err' }); }
+};
+A.syncNewFiles = async () => {
+  if (!adapter.hasValidToken()) { A.connect(); return; }
+  try { const n = await sync.syncNewFiles(); toast(n ? 'Added ' + n + ' new song' + (n === 1 ? '' : 's') : 'No new files found'); } catch (e) { toast(e.message || 'Failed', { kind: 'err' }); }
+};
+A.exportState = () => {
+  downloadBlob('player-state-' + new Date().toISOString().slice(0, 10) + '.json', new Blob([JSON.stringify(store.state, null, 1)], { type: 'application/json' }));
+  toast('State exported');
+};
+A.importState = async (file) => {
+  try {
+    const obj = C.sanitizeState(JSON.parse(await file.text()));
+    store.replaceState(C.mergePlayerState(store.state, obj));
+    store.emit('dirty');
+    toast('Backup imported and merged');
+  } catch (e) { toast('That file is not a valid backup', { kind: 'err' }); }
+};
+
+// ---------- shell ----------
+function renderShell() {
+  $('#app').innerHTML = '<div class="app">' +
+    '<nav class="nav" aria-label="Main"><div class="brand"><span class="logo"><img src="./icon-192.png" alt=""></span><span>My Music</span></div>' +
+    TABS.map(([id, l, ic]) => '<button class="tab" data-tab="' + id + '" data-testid="tab-' + id + '">' + icon(ic, 22) + '<span>' + l + '</span></button>').join('') +
+    '<div class="nav-foot"><span class="nav-note" data-testid="mode-note">' + (DEMO ? 'Demo library' : 'Private · Google Drive') + '</span></div></nav>' +
+    '<main class="main"><div id="banner"></div><div class="top-actions"><button class="ic glass" data-testid="theme-toggle" aria-label="Toggle light or dark theme">' + icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun', 19) + '</button></div><div id="view" class="view"></div></main>' +
+    '<div id="mini" class="mini"></div></div><div id="sheet" class="sheet" hidden></div>';
+  $('.nav').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) ctx.nav(b.dataset.tab); });
+  $('[data-testid="theme-toggle"]').onclick = (e) => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next; localStorage.setItem('dmp:theme', next);
+    e.currentTarget.innerHTML = icon(next === 'light' ? 'moon' : 'sun', 19);
+    $('meta[name=theme-color]').setAttribute('content', next === 'light' ? '#f7f5f2' : '#0e0d10');
+  };
+}
+
+function renderView() {
+  if (ctx.view && ctx.view.destroy) ctx.view.destroy();
+  $$('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === ctx.ui.tab));
+  const root = $('#view');
+  const fresh = document.createElement('div'); fresh.className = 'view-in'; fresh.dataset.testid = 'view-' + ctx.ui.tab;
+  root.replaceChildren(fresh);
+  const fn = { library: libraryView, playlists: playlistsView, metrics: metricsView, offline: offlineView }[ctx.ui.tab];
+  ctx.view = fn(ctx, fresh);
+}
+
+function renderBanner() {
+  const b = $('#banner');
+  const need = !DEMO && adapter.isConfigured() && !adapter.hasValidToken();
+  b.innerHTML = need ? '<div class="banner" data-testid="reconnect-banner"><span>' + icon('cloud', 18) + 'Offline mode — downloaded songs still play.</span><button class="btn primary sm" data-testid="reconnect">Reconnect Google Drive</button><button class="ic" data-x aria-label="Dismiss">' + icon('x', 16) + '</button></div>' : '';
+  if (need) { b.querySelector('[data-testid="reconnect"]').onclick = () => A.connect(); b.querySelector('[data-x]').onclick = () => { b.innerHTML = ''; }; }
+}
+
+async function boot() {
+  renderShell();
+  const [index, extra, state, deviceId, indexMeta, pinned] = await Promise.all([idb.metaGet('index'), idb.metaGet('extraTracks'), idb.metaGet('state'), idb.metaGet('deviceId'), idb.metaGet('indexMeta'), idb.pinnedIds()]);
+  store.deviceId = deviceId || (crypto.randomUUID ? crypto.randomUUID() : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+  if (!deviceId) idb.metaSet('deviceId', store.deviceId);
+  if (state) { try { store.state = C.sanitizeState(state); } catch {} }
+  store.indexMeta = indexMeta || null;
+  store.offline = new Set(pinned || []);
+  store.setIndex(index || { tracks: [] }, extra || []);
+  await sync.init();
+
+  ctx.engine = new PlayerEngine({
+    getTrack: (id) => store.byId.get(id),
+    resolveBlob, isCached: (id) => idb.hasCached(id), artworkUrl,
+    onPlay: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'play', listenSec: listened })),
+    onSkip: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'skip', listenSec: listened })),
+    onListen: (id, sec) => store.mutate((s) => C.addListen(s, id, store.deviceId, sec), { sync: false }),
+    onDuration: (id, d) => { const t = store.byId.get(id); if (t && !t.durationSec && Number.isFinite(d)) { t.durationSec = Math.round(d); t.durationText = Math.floor(d / 60) + ':' + String(Math.round(d % 60)).padStart(2, '0'); } },
+    onError: (msg, e) => { if (e && e.name === 'AuthRequiredError') { renderBanner(); toast('Reconnect Google Drive to stream songs that aren’t downloaded', { action: 'Reconnect', onAction: () => A.connect(), timeout: 5000 }); } else toast(msg, { kind: 'err' }); },
+  });
+  mountPlayer(ctx);
+  renderView();
+  renderBanner();
+
+  store.on('library', () => ctx.view && ctx.view.onLibrary && ctx.view.onLibrary());
+  let stT; store.on('state', () => { clearTimeout(stT); stT = setTimeout(() => ctx.view && ctx.view.onState && ctx.view.onState(), 30); });
+  store.on('offline', () => ctx.view && ctx.view.onOffline && ctx.view.onOffline());
+  store.on('dirty', () => sync.schedulePush(DEMO ? 800 : 4000));
+  sync.addEventListener('status', () => ctx.view && ctx.view.onSync && ctx.view.onSync());
+  downloads.addEventListener('progress', () => ctx.view && ctx.view.onDownloads && ctx.view.onDownloads());
+  adapter.addEventListener('authrequired', renderBanner);
+  adapter.addEventListener('authchange', renderBanner);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') store.flush(); });
+
+  if (setupImported) toast('Setup imported — tap Reconnect to sign in');
+  adapter.preload();
+  if (adapter.hasValidToken()) sync.fullSync().catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
+  window.__dmp = ctx; // debugging + tests
+  document.documentElement.dataset.ready = '1';
+}
+
+boot();
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}

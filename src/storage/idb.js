@@ -1,0 +1,100 @@
+// IndexedDB: meta (index/state/deviceId/...), audioBlobs (pinned offline), lruCache (auto-cached recent streams).
+export const LRU_MAX = 15;
+let dbName = 'dmp';
+let dbp = null;
+export function setDbName(name) { dbName = name; dbp = null; }
+
+export function openDb() {
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(dbName, 1);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const s of ['meta', 'audioBlobs', 'lruCache']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+
+export class QuotaError extends Error { constructor(msg) { super(msg || 'Storage is full'); this.name = 'QuotaError'; } }
+export function isQuotaError(e) { return !!e && (e.name === 'QuotaExceededError' || e.name === 'QuotaError' || e.code === 22); }
+
+async function run(store, mode, fn) {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    let t;
+    try { t = db.transaction(store, mode); } catch (e) { rej(e); return; }
+    const s = t.objectStore(store);
+    let result;
+    const req = fn(s);
+    if (req) req.onsuccess = () => { result = req.result; };
+    t.oncomplete = () => res(result);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new DOMException('Aborted', 'AbortError'));
+  });
+}
+
+export const metaGet = (k) => run('meta', 'readonly', (s) => s.get(k));
+export const metaSet = (k, v) => run('meta', 'readwrite', (s) => s.put(v, k));
+
+export async function putPinned(fileId, blob) {
+  try { await run('audioBlobs', 'readwrite', (s) => s.put({ fileId, blob, size: blob.size, savedAt: Date.now() }, fileId)); }
+  catch (e) { if (isQuotaError(e)) throw new QuotaError(); throw e; }
+}
+export const deletePinned = (id) => run('audioBlobs', 'readwrite', (s) => s.delete(id));
+export const clearPinned = () => run('audioBlobs', 'readwrite', (s) => s.clear());
+export const pinnedIds = () => run('audioBlobs', 'readonly', (s) => s.getAllKeys());
+export async function pinnedSize() {
+  const all = await run('audioBlobs', 'readonly', (s) => s.getAll());
+  return (all || []).reduce((a, r) => a + (r.size || 0), 0);
+}
+
+export async function getCached(fileId) {
+  const p = await run('audioBlobs', 'readonly', (s) => s.get(fileId));
+  if (p && p.blob) return p.blob;
+  const l = await run('lruCache', 'readonly', (s) => s.get(fileId));
+  if (l && l.blob) {
+    run('lruCache', 'readwrite', (s) => s.put({ ...l, lastUsed: Date.now() }, fileId)).catch(() => {});
+    return l.blob;
+  }
+  return null;
+}
+
+export async function hasCached(fileId) {
+  const [a, b] = await Promise.all([run('audioBlobs', 'readonly', (s) => s.getKey(fileId)), run('lruCache', 'readonly', (s) => s.getKey(fileId))]);
+  return a !== undefined || b !== undefined;
+}
+
+export async function putLru(fileId, blob, max = LRU_MAX) {
+  try {
+    await run('lruCache', 'readwrite', (s) => s.put({ fileId, blob, size: blob.size, lastUsed: Date.now() }, fileId));
+  } catch (e) {
+    if (isQuotaError(e)) { await evictLru(Math.max(0, max - 5)); return false; }
+    throw e;
+  }
+  await evictLru(max);
+  return true;
+}
+
+export async function evictLru(max = LRU_MAX) {
+  const all = (await run('lruCache', 'readonly', (s) => s.getAll())) || [];
+  if (all.length <= max) return 0;
+  all.sort((a, b) => a.lastUsed - b.lastUsed);
+  const drop = all.slice(0, all.length - max);
+  await run('lruCache', 'readwrite', (s) => { for (const r of drop) s.delete(r.fileId); return null; });
+  return drop.length;
+}
+
+export async function lruInfo() {
+  const all = (await run('lruCache', 'readonly', (s) => s.getAll())) || [];
+  return { count: all.length, size: all.reduce((a, r) => a + (r.size || 0), 0), ids: all.map((r) => r.fileId) };
+}
+export const clearLru = () => run('lruCache', 'readwrite', (s) => s.clear());
+
+export async function storageEstimate() {
+  try { if (navigator.storage && navigator.storage.estimate) return await navigator.storage.estimate(); } catch {}
+  return { usage: 0, quota: 0 };
+}
+export async function isPersisted() { try { return !!(await navigator.storage?.persisted?.()); } catch { return false; } }
+export async function requestPersist() { try { return !!(await navigator.storage?.persist?.()); } catch { return false; } }

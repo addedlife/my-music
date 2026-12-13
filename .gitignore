@@ -1,0 +1,8 @@
+node_modules/
+dist/
+test-fixtures/
+library-index.json
+playwright-report/
+test-results/
+screenshots-review/
+*.log

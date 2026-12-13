@@ -1,0 +1,101 @@
+import { stripNikud, queryTokens, matchesTokens } from '../utils/normalize.js';
+import { getTrackStats } from '../state/crdt.js';
+
+export const SORTS = [
+  { id: 'title', label: 'Title' },
+  { id: 'newest', label: 'Newest' },
+  { id: 'oldest', label: 'Oldest' },
+  { id: 'rating', label: 'Highest Rated' },
+  { id: 'plays', label: 'Most Played' },
+  { id: 'duration', label: 'Duration' },
+];
+
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+export function defaultFilters() {
+  return { model: '', archive: '', minRating: 0, unplayed: false, liked: false, offline: false, instrumental: false };
+}
+
+export function activeFilterCount(f) {
+  return (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
+}
+
+export function filterTracks(tracks, { query = '', filters = defaultFilters(), stateTracks = {}, offlineIds = new Set(), searchIndex = new Map() } = {}) {
+  const tokens = queryTokens(query);
+  const f = { ...defaultFilters(), ...filters };
+  return tracks.filter((t) => {
+    if (f.model && t.model !== f.model) return false;
+    if (f.archive && t.archive !== f.archive) return false;
+    if (f.instrumental && !t.instrumental) return false;
+    if (f.offline && !offlineIds.has(t.fileId)) return false;
+    if (f.minRating || f.unplayed || f.liked) {
+      const s = getTrackStats(stateTracks[t.fileId]);
+      if (f.minRating && s.rating < f.minRating) return false;
+      if (f.unplayed && s.plays > 0) return false;
+      if (f.liked && !s.liked) return false;
+    }
+    if (tokens.length && !matchesTokens(searchIndex.get(t.fileId) || '', tokens)) return false;
+    return true;
+  });
+}
+
+export function sortTracks(tracks, sort, stateTracks = {}) {
+  const arr = tracks.slice();
+  const st = (t) => getTrackStats(stateTracks[t.fileId]);
+  const byTitle = (a, b) => collator.compare(stripNikud(a.title), stripNikud(b.title));
+  switch (sort) {
+    case 'newest': return arr.sort((a, b) => String(b.created).localeCompare(String(a.created)) || byTitle(a, b));
+    case 'oldest': return arr.sort((a, b) => String(a.created).localeCompare(String(b.created)) || byTitle(a, b));
+    case 'rating': {
+      const m = new Map(arr.map((t) => [t.fileId, st(t)]));
+      return arr.sort((a, b) => m.get(b.fileId).rating - m.get(a.fileId).rating || m.get(b.fileId).plays - m.get(a.fileId).plays || byTitle(a, b));
+    }
+    case 'plays': {
+      const m = new Map(arr.map((t) => [t.fileId, st(t)]));
+      return arr.sort((a, b) => m.get(b.fileId).plays - m.get(a.fileId).plays || m.get(b.fileId).listenSec - m.get(a.fileId).listenSec || byTitle(a, b));
+    }
+    case 'duration': return arr.sort((a, b) => (b.durationSec || 0) - (a.durationSec || 0) || byTitle(a, b));
+    case 'title':
+    default: return arr.sort(byTitle);
+  }
+}
+
+export const SMART_VIEWS = [
+  { id: 'top-rated', name: 'Top Rated', desc: '4–5★ songs', icon: 'star' },
+  { id: 'most-played', name: 'Most Played', desc: 'Your heavy rotation', icon: 'chart' },
+  { id: 'recent', name: 'Recently Played', desc: 'Latest listens', icon: 'clock' },
+  { id: 'unplayed', name: 'Unplayed', desc: 'Not heard yet', icon: 'sparkle' },
+  { id: 'liked', name: 'Liked', desc: 'Hearted songs', icon: 'heart' },
+  { id: 'offline', name: 'Offline Ready', desc: 'Saved on this device', icon: 'download' },
+];
+
+export function smartViewTracks(id, tracks, state, offlineIds) {
+  const S = (t) => getTrackStats(state.tracks[t.fileId]);
+  switch (id) {
+    case 'top-rated': return sortTracks(tracks.filter((t) => S(t).rating >= 4), 'rating', state.tracks);
+    case 'most-played': return sortTracks(tracks.filter((t) => S(t).plays > 0), 'plays', state.tracks).slice(0, 100);
+    case 'recent': {
+      const byId = new Map(tracks.map((t) => [t.fileId, t]));
+      const seen = new Set(); const out = [];
+      for (const ev of state.recentHistory || []) {
+        if (ev.type !== 'play' || seen.has(ev.trackId) || !byId.has(ev.trackId)) continue;
+        seen.add(ev.trackId); out.push(byId.get(ev.trackId));
+        if (out.length >= 100) break;
+      }
+      return out;
+    }
+    case 'unplayed': return sortTracks(tracks.filter((t) => S(t).plays === 0), 'newest', state.tracks);
+    case 'liked': return sortTracks(tracks.filter((t) => S(t).liked), 'title', state.tracks);
+    case 'offline': return sortTracks(tracks.filter((t) => offlineIds.has(t.fileId)), 'title', state.tracks);
+    default: return [];
+  }
+}
+
+const STYLE_WORDS = ['pop', 'ballad', 'rock', 'disco', 'acoustic', 'orchestral', 'chassidic', 'hasidic', 'piano', 'guitar', 'edm', 'electronic', 'jazz', 'folk', 'hip hop', 'rap', 'reggae', 'cantorial', 'march', 'lullaby', 'choir', 'a cappella', 'klezmer', 'funk', 'soul', 'country', 'gospel', 'mizrahi', 'dance', 'cinematic', 'strings', 'kumzits', 'wedding', 'children'];
+
+export function styleKeywords(style) {
+  const s = String(style || '').toLowerCase();
+  const out = [];
+  for (const w of STYLE_WORDS) if (new RegExp('\\b' + w + '\\b').test(s)) out.push(w);
+  return out;
+}
