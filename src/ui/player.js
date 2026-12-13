@@ -27,13 +27,12 @@ export function mountPlayer(ctx) {
   const controlsHtml = () => {
     const t = E.track; const st = ctx.store.stats(t.fileId);
     const off = ctx.store.offline.has(t.fileId), dl = ctx.store.downloading.has(t.fileId);
-    const d = E.duration || 0;
     const sleepLbl = E.sleep === 'off' ? 'Sleep' : E.sleep === 'track' ? 'End of track' : Math.max(1, Math.ceil((E.sleepEndsAt - Date.now()) / 60000)) + 'm';
     return '<div class="np-art-wrap">' + artHtml(t, 'xl' + (E.isPlaying ? ' playing' : '')) + '</div>' +
       '<div class="np-head"><div class="np-titles"><h2 dir="auto" data-testid="np-title">' + escapeHtml(t.title) + '</h2><p class="np-sub">' + escapeHtml([shortModel(t.model), t.archive].filter(Boolean).join(' · ')) + (st.plays ? ' · ' + st.plays + ' plays' : '') + '</p></div>' +
       '<button class="ic lg heart' + (st.liked ? ' on' : '') + '" data-p="like" aria-label="Like" data-testid="np-heart">' + icon(st.liked ? 'heartFill' : 'heart', 26) + '</button></div>' +
       starsHtml(st.rating, { size: 26, cls: 'np-stars', testid: 'np-stars' }) +
-      '<div class="seek"><input type="range" min="0" max="' + (d || 1).toFixed(2) + '" step="0.01" value="' + Math.min(E.currentTime, d || 1).toFixed(2) + '" aria-label="Seek" data-testid="seek"><div class="times"><span data-testid="time-cur">' + formatDuration(E.currentTime) + '</span><span data-testid="time-dur">' + formatDuration(d) + '</span></div></div>' +
+      '<div class="seek"><input type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek" data-testid="seek"><div class="times"><span data-testid="time-cur">0:00</span><span data-testid="time-dur"></span></div></div>' +
       '<div class="controls"><button class="ic tg' + (E.shuffle ? ' on' : '') + '" data-p="shuffle" aria-pressed="' + E.shuffle + '" aria-label="Shuffle" data-testid="np-shuffle">' + icon('shuffle', 21) + '</button>' +
       '<button class="ic xl" data-p="prev" aria-label="Previous" data-testid="np-prev">' + icon('prev', 34) + '</button>' +
       '<button class="play-btn lg" data-p="toggle" aria-label="' + (E.isPlaying ? 'Pause' : 'Play') + '" data-testid="np-toggle">' + icon(E.isPlaying ? 'pause' : 'play', 34) + '</button>' +

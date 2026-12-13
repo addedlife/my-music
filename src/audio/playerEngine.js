@@ -1,4 +1,4 @@
-import { PlaySession, listenDelta } from './playTracker.js';
+import { PlaySession, listenDelta, wallDelta } from './playTracker.js';
 import { makeToneWav } from '../drive/wav.js';
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
@@ -49,8 +49,8 @@ export class PlayerEngine extends EventTarget {
       this.updatePosition(); this.emitChange();
     });
     a.addEventListener('ratechange', () => this.updatePosition());
-    a.addEventListener('play', () => this.emitChange());
-    a.addEventListener('pause', () => { this.commitListen(); this.emitChange(); });
+    a.addEventListener('play', () => { this.setPlaybackState('playing'); this.emitChange(); });
+    a.addEventListener('pause', () => { this.setPlaybackState('paused'); this.commitListen(); this.emitChange(); });
     a.addEventListener('ended', () => this.onEnded());
     a.addEventListener('error', () => {
       if (!this.current || a.src !== this.currentUrl) return;
@@ -139,7 +139,7 @@ export class PlayerEngine extends EventTarget {
     if (!this.current) return;
     const s = this.current.session;
     this.commitListen();
-    if (reason === 'skip' && s.isSkip()) this.onSkip && this.onSkip(this.current.id, s.listened);
+    if (reason === 'skip' && s.isSkip()) this.onSkip && this.onSkip(this.current.id, s.wall);
   }
   commitListen() {
     if (!this.current) return;
@@ -221,10 +221,10 @@ export class PlayerEngine extends EventTarget {
     const a = this.audio;
     if (!this.current || a.src !== this.currentUrl) return;
     const t = a.currentTime;
-    if (!a.paused && !a.seeking) this.current.session.addListened(listenDelta(this.current.lastTime, t));
+    if (!a.paused && !a.seeking) { const rate = a.playbackRate || 1; const md = listenDelta(this.current.lastTime, t, rate); this.current.session.addListened(md, wallDelta(md, rate)); }
     this.current.lastTime = t;
     const s = this.current.session;
-    if (s.shouldCountPlay()) { s.markCounted(); this.commitListen(); this.onPlay && this.onPlay(this.current.id, s.listened); }
+    if (s.shouldCountPlay()) { s.markCounted(); this.commitListen(); this.onPlay && this.onPlay(this.current.id, s.wall); }
     if (a.duration > 0 && t / a.duration >= 0.7 && this.repeat !== 'one') this.prefetch();
     this.emitTime();
   }
@@ -281,6 +281,7 @@ export class PlayerEngine extends EventTarget {
     };
     for (const [k, fn] of Object.entries(h)) { try { ms.setActionHandler(k, fn); } catch {} }
   }
+  setPlaybackState(s) { const ms = navigator.mediaSession; if (ms) { try { ms.playbackState = s; } catch {} } }
   updateMetadata() {
     const ms = navigator.mediaSession; const t = this.track;
     if (!ms || !t || typeof MediaMetadata === 'undefined') return;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PlaySession, playThreshold, listenDelta } from '../../src/audio/playTracker.js';
+import { PlaySession, playThreshold, listenDelta, wallDelta } from '../../src/audio/playTracker.js';
 
 describe('play / skip tracking', () => {
   it('threshold is min(30s, 50% of duration)', () => {
@@ -22,5 +22,15 @@ describe('play / skip tracking', () => {
     const s = new PlaySession('t', 100); s.addListened(5);
     expect(s.takeUncommittedListen()).toBe(5); expect(s.takeUncommittedListen()).toBe(0);
     s.addListened(2); expect(s.takeUncommittedListen()).toBe(2);
+  });
+  it('counts listening time in wall-clock seconds, not media seconds (edge case 4)', () => {
+    expect(wallDelta(1, 2)).toBeCloseTo(0.5); expect(wallDelta(1, 1)).toBe(1); expect(wallDelta(1, 0.75)).toBeCloseTo(1.333, 2);
+    // at 2x, a 3s media jump is normal playback, not a seek
+    expect(listenDelta(10, 13, 2)).toBe(3); expect(listenDelta(10, 13, 1)).toBe(0);
+    // 60 media-seconds at 2x in 0.5s ticks
+    const s = new PlaySession('t', 240);
+    for (let i = 0; i < 60; i++) { const md = listenDelta(i * 1, i * 1 + 1, 2); s.addListened(md, wallDelta(md, 2)); }
+    expect(s.listened).toBe(60);          // media time still drives play counting
+    expect(s.takeUncommittedListen()).toBe(30); // but listenSec gets 30 real seconds
   });
 });
