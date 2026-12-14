@@ -9,8 +9,10 @@ export const DEFAULT_CONFIG = {
   clientId: '57381884668-qusuecn2me8e6t6pbcp09dhpfo7aolar.apps.googleusercontent.com',
   folderId: '1WJoo7ZFNvcUm5d3bd0EPOVjU6u0zPbGn',
 };
+const BROKEN_CLIENT_ID = '57381884668-qusuecn2me8e6t6pbcp09dhpf07aolar.apps.googleusercontent.com';
 export function mergeConfig(saved) {
   const s = saved && typeof saved === 'object' ? saved : {};
+  if (String(s.clientId || '').trim() === BROKEN_CLIENT_ID) s.clientId = '';
   return {
     clientId: String(s.clientId || '').trim() || DEFAULT_CONFIG.clientId,
     folderId: String(s.folderId || '').trim() || DEFAULT_CONFIG.folderId,
