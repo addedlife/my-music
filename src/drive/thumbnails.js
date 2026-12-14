@@ -1,11 +1,13 @@
 // Drive thumbnails: puts each song's embedded cover on its Drive file as contentHints.thumbnail, so Drive
 // shows the cover in its own views. Metadata only: the MP3 itself is never rewritten and keeps its id.
-// Each finished file remembers the cover's hash in appProperties, which makes the job idempotent and resumable,
-// and lets a changed cover be noticed and the thumbnail redone.
+// Each finished file remembers the cover's hash in appProperties. A marked file counts as done without
+// reading its cover again. A changed cover is noticed through Drive file changes (recheck) and redone.
+// Songs with no cover or a failed write are remembered on the device and skipped until forced or retried.
 import * as idb from '../storage/idb.js';
 import { squareJpeg } from '../art/image.js';
 
 export const THUMB_PROP = 'mmThumb';
+export const THUMB_MEMORY_KEY = 'dmp:thumbSkips'; // fileId -> { reason, at } for songs skipped or failed
 const MAX_BYTES = 2 * 1024 * 1024;       // Drive's limit for a custom thumbnail
 const OK_MIME = ['image/jpeg', 'image/png', 'image/gif'];
 
@@ -27,30 +29,49 @@ export async function thumbnailPayload(blob) {
 
 export class DriveThumbnails extends EventTarget {
   // art: ArtManager (cover hash per track + cached cover bytes). tracks(): library tracks.
-  constructor({ adapter, art, tracks, gapMs = 350 }) {
+  constructor({ adapter, art, tracks, gapMs = 350, storage } = {}) {
     super();
     this.adapter = adapter; this.art = art; this.tracks = tracks; this.gapMs = gapMs;
+    this.storage = storage || null; // defaults to localStorage; injectable for tests
     this.state = 'idle';   // idle | running | done | needs-access | signed-out | offline | error | unsupported
     this.message = '';
     this.done = 0; this.total = 0; this.failed = 0; this.skipped = 0;
-    this.running = null; this.again = false; this.force = new Set();
+    this.running = null; this.again = false; this.againManual = false; this.force = new Set();
   }
   supported() { return !!(this.adapter && this.adapter.listThumbState && this.adapter.setThumbnail); }
   allowed() { return !this.adapter.hasEditAccess || this.adapter.hasEditAccess(); }
   snapshot() { return { state: this.state, message: this.message, done: this.done, total: this.total, failed: this.failed, skipped: this.skipped }; }
   set(state, message = '') { this.state = state; this.message = message; this.dispatchEvent(new Event('progress')); }
 
-  // Ask for another pass (after sync, after a cover changed). Cheap when everything is already done.
+  // Songs with no cover, an unusable cover, or a failed write are remembered on this device,
+  // so later passes skip them instead of reading every cover again. A forced recheck (the file
+  // changed) or, for failures, the manual button is what makes the app look again.
+  memory() {
+    try {
+      const raw = (this.storage || globalThis.localStorage).getItem(THUMB_MEMORY_KEY);
+      const obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === 'object' ? obj : {};
+    } catch { return {}; }
+  }
+  saveMemory(mem) { try { (this.storage || globalThis.localStorage).setItem(THUMB_MEMORY_KEY, JSON.stringify(mem)); } catch {} }
+  remember(mem, fileId, reason) { mem[fileId] = { reason, at: Date.now() }; this.saveMemory(mem); }
+  forget(mem, fileId) { if (mem[fileId]) { delete mem[fileId]; this.saveMemory(mem); } }
+
+  // Ask for another pass (after sync, after a cover changed). When everything is already done
+  // this is only the cheap Drive listing check, and the finished state stays finished.
   schedule(delay = 1500) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), delay); }
   // A song whose file was rewritten (edit) or replaced: look at it again even if its marker looks current.
   recheck(ids) { for (const id of ids) this.force.add(id); this.schedule(800); }
 
-  run() {
+  run({ manual = false } = {}) {
     if (!this.supported()) { this.set('unsupported'); return Promise.resolve('unsupported'); }
-    if (this.running) { this.again = true; return this.running; }
-    const p = this.pass().catch((e) => { this.set('error', (e && e.message) || 'Could not set Drive thumbnails'); return 'error'; });
+    if (this.running) { this.again = true; this.againManual = this.againManual || manual; return this.running; }
+    const p = this.pass({ manual }).catch((e) => { this.set('error', (e && e.message) || 'Could not set Drive thumbnails'); return 'error'; });
     this.running = p;
-    p.finally(() => { if (this.running === p) this.running = null; if (this.again) { this.again = false; this.schedule(1000); } });
+    p.finally(() => {
+      if (this.running === p) this.running = null;
+      if (this.again) { const m = this.againManual; this.again = false; this.againManual = false; clearTimeout(this.timer); this.timer = setTimeout(() => this.run({ manual: m }), 1000); }
+    });
     return p;
   }
 
@@ -61,12 +82,22 @@ export class DriveThumbnails extends EventTarget {
     return blob ? { hash, blob } : null;
   }
 
-  async pass() {
+  async pass({ manual = false } = {}) {
     const ad = this.adapter;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { this.set('offline', 'Drive thumbnails continue when you are back online.'); return 'offline'; }
-    if (!ad.hasValidToken()) { this.set('signed-out', 'Sign in to Google Drive to set thumbnails.'); return 'signed-out'; }
-    if (!this.allowed()) { this.set('needs-access', 'Allow editing so the app can put covers on your Drive files.'); return 'needs-access'; }
-    this.set('running');
+    const blocked = (state, message) => {
+      // A finished job stays finished: a background check that cannot run changes nothing on screen.
+      if (!manual && this.state === 'done' && !this.force.size) return 'done';
+      this.set(state, message); return state;
+    };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return blocked('offline', 'Drive thumbnails continue when you are back online.');
+    if (!ad.hasValidToken()) return blocked('signed-out', 'Sign in to Google Drive to set thumbnails.');
+    if (!this.allowed()) return blocked('needs-access', 'Allow editing so the app can put covers on your Drive files.');
+    const mem = this.memory();
+    if (manual) { // the button retries failures; no-cover songs stay remembered until their file changes
+      let cleared = false;
+      for (const [id, e] of Object.entries(mem)) if (e && e.reason === 'failed') { delete mem[id]; cleared = true; }
+      if (cleared) this.saveMemory(mem);
+    }
     const remote = await ad.listThumbState();
     const byId = new Map(remote.map((f) => [f.id, f]));
     const list = this.tracks().filter((t) => byId.has(t.fileId));
@@ -75,36 +106,46 @@ export class DriveThumbnails extends EventTarget {
     for (const t of list) {
       const f = byId.get(t.fileId);
       const mark = (f.appProperties && f.appProperties[THUMB_PROP]) || '';
-      const known = this.art.hashFor(t);           // current cover hash if this device already read it
       const forced = this.force.has(t.fileId);
-      if (!forced && mark && known && mark === known) this.done++;
+      // Marked on Drive means done, even when this device has not read the cover since a reload.
+      // A changed cover is caught by recheck/changedIds, which force the song back into todo.
+      if (!forced && mark) { this.done++; this.forget(mem, t.fileId); }
+      else if (!forced && mem[t.fileId]) { if (mem[t.fileId].reason === 'failed') this.failed++; else this.skipped++; }
       else todo.push({ t, mark });
     }
-    this.dispatchEvent(new Event('progress'));
+    if (!todo.length) { this.set('done', this.doneNote()); return 'done'; }
+    this.set('running');
     let fails = 0;
     for (const { t, mark } of todo) {
       this.force.delete(t.fileId);
       if (typeof navigator !== 'undefined' && navigator.onLine === false) { this.set('offline', 'Drive thumbnails continue when you are back online.'); return 'offline'; }
       try {
         const cover = await this.coverBlob(t);
-        if (!cover) { this.skipped++; continue; }           // no embedded cover: nothing to put on Drive
-        if (mark === cover.hash) { this.done++; this.dispatchEvent(new Event('progress')); continue; }
+        if (!cover) { this.skipped++; this.remember(mem, t.fileId, 'no-cover'); this.dispatchEvent(new Event('progress')); continue; }
+        if (mark === cover.hash) { this.done++; this.forget(mem, t.fileId); this.dispatchEvent(new Event('progress')); continue; }
         const payload = await thumbnailPayload(cover.blob);
-        if (!payload) { this.skipped++; continue; }
+        if (!payload) { this.skipped++; this.remember(mem, t.fileId, 'unusable-cover'); this.dispatchEvent(new Event('progress')); continue; }
         await this.withRetry(() => ad.setThumbnail(t.fileId, { ...payload, hash: cover.hash }));
-        this.done++; fails = 0;
+        this.done++; fails = 0; this.forget(mem, t.fileId);
       } catch (e) {
         if (e && e.name === 'EditAccessError') { this.set('needs-access', 'Allow editing so the app can put covers on your Drive files.'); return 'needs-access'; }
         if (e && e.name === 'AuthRequiredError') { this.set('signed-out', 'Sign in to Google Drive to set thumbnails.'); return 'signed-out'; }
-        this.failed++; fails++;
-        if (fails >= 5) { this.set('error', 'Drive kept refusing. It will try again later.'); this.schedule(5 * 60000); return 'error'; }
+        this.failed++; fails++; this.remember(mem, t.fileId, 'failed');
+        if (fails >= 5) { this.set('error', 'Drive kept refusing. Tap Set Drive thumbnails now to try again.'); return 'error'; }
       }
       this.dispatchEvent(new Event('progress'));
       await new Promise((r) => setTimeout(r, this.gapMs));   // a few files per second, never a burst
     }
-    this.set(this.failed ? 'error' : 'done', this.failed ? this.failed + ' could not be set. It will try again later.' : '');
-    if (this.failed) this.schedule(5 * 60000);
+    // Finished, failures included: they are remembered, not retried on a timer. The button retries them.
+    this.set('done', this.doneNote());
     return this.state;
+  }
+
+  doneNote() {
+    const parts = [];
+    if (this.skipped) parts.push(this.skipped + ' skipped (no usable cover).');
+    if (this.failed) parts.push(this.failed + ' failed. Tap Set Drive thumbnails now to retry ' + (this.failed === 1 ? 'it.' : 'them.'));
+    return parts.join(' ');
   }
 
   async withRetry(fn, tries = 4) {

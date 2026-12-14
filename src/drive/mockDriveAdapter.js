@@ -96,6 +96,7 @@ export class MockDriveAdapter extends EventTarget {
     this.files = new Map(); this.uploads = []; this.indexWrites = 0;
     this.editAccess = !(typeof location !== 'undefined' && /[?&]noedit=1/.test(location.search)); this.denyEdit = false; this.failNext = 0;
     this.version = 1; this.modified = new Map(); this.rev = new Map(); this.coverOverride = new Map();
+    this.trashed = []; this.trashFailNext = 0;
   }
   // test hook: pretend the file was replaced in place on Drive (same fileId, new size + modifiedTime) and the index was regenerated
   bumpFile(fileId) {
@@ -130,6 +131,17 @@ export class MockDriveAdapter extends EventTarget {
     const mod = new Date().toISOString(); this.modified.set(fileId, mod);
     const t = this.index.tracks.find((x) => x.fileId === fileId); if (t) t.size = bytes.length;
     return { id: fileId, size: bytes.length, md5Checksum: 'm' + rev + '-' + bytes.length, modifiedTime: mod };
+  }
+  // Demo trash: the file leaves the demo Drive listings, like a real trashed file (trashed = false queries).
+  async trashFile(fileId) {
+    await abortableSleep(this.latency);
+    if (!this.editAccess) throw new EditAccessError();
+    if (this.trashFailNext > 0) { this.trashFailNext--; throw new Error('Network error (demo)'); }
+    if (!this.trashed.includes(fileId)) this.trashed.push(fileId);
+    this.index = { ...this.index, tracks: this.index.tracks.filter((t) => t.fileId !== fileId) };
+    this.cache.delete(fileId); this.files.delete(fileId);
+    if (this.thumbs) this.thumbs.delete(fileId);
+    return { id: fileId, trashed: true };
   }
   async writeIndex(id, obj) {
     await abortableSleep(this.latency);
@@ -194,7 +206,7 @@ export class MockDriveAdapter extends EventTarget {
     const files = this.index.tracks.map((t) => ({ id: t.fileId, name: t.filename, size: t.size, md5Checksum: 'm' + (this.rev.get(t.fileId) || 0) + '-' + t.size, createdTime: '2026-01-01T00:00:00Z', modifiedTime: this.modified.get(t.fileId) || '2026-01-01T00:00:00Z' }));
     files.push({ id: 'demo-new-001', name: '17_01 - Fresh Upload.mp3', size: 4100000, createdTime: '2026-03-01T12:00:00Z' });
     files.push({ id: 'demo-new-002', name: '17_02 - נִגּוּן חָדָשׁ.mp3', size: 3900000, createdTime: '2026-03-02T12:00:00Z' });
-    return files;
+    return files.filter((f) => !this.trashed.includes(f.id));
   }
   async getStateMeta() {
     const raw = localStorage.getItem(STATE_KEY);

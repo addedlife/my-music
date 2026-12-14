@@ -167,6 +167,19 @@ export class GoogleDriveAdapter extends EventTarget {
       return await this.json(UPLOAD + '/files/' + encodeURIComponent(fileId) + '?uploadType=media&fields=id,size,md5Checksum,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'audio/mpeg' }, body: new Blob([bytes], { type: 'audio/mpeg' }) }, { retries: 3 });
     } catch (e) { throw this.editError(e); }
   }
+  // Delete for real: move the song file to Drive trash (recoverable there for 30 days).
+  // A 404 means the file is already gone, which is the same end state, so it counts as done.
+  async trashFile(fileId) {
+    try {
+      return await this.json(API + '/files/' + encodeURIComponent(fileId) + '?fields=id,trashed', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trashed: true }),
+      });
+    } catch (e) {
+      if (e && e.name === 'DriveError' && e.status === 404) return { id: fileId, trashed: true, alreadyGone: true };
+      throw this.editError(e);
+    }
+  }
   async writeIndex(id, obj) {
     try {
       return await this.json(UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id,md5Checksum,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj, null, 1) }, { retries: 3 });
