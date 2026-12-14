@@ -72,5 +72,14 @@ export class DownloadManager extends EventTarget {
     this.emit(); this.store.emit('offline');
   }
   async remove(id) { await idb.deletePinned(id); this.store.offline.delete(id); this.store.emit('offline'); }
+  // Deleted song: cancel any download of it and drop every copy on this device (offline + auto-cache).
+  async forget(id) {
+    this.queue = this.queue.filter((x) => x !== id);
+    const ctl = this.active.get(id); if (ctl) ctl.abort();
+    this.force.delete(id); this.store.downloading.delete(id);
+    await Promise.all([idb.deletePinned(id), idb.deleteLru([id])]).catch(() => {});
+    this.store.offline.delete(id); this.store.stale.delete(id); this.store.lruIds.delete(id);
+    this.emit(); this.store.emit('offline');
+  }
   async clearAll() { this.cancel(); await idb.clearPinned(); this.store.offline.clear(); this.store.emit('offline'); }
 }
