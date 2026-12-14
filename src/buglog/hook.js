@@ -35,7 +35,7 @@ export function buildPayload(bugs, { ids = null, appVersion = '', logFileId = ''
 }
 
 const REASON_WORDS = {
-  not_configured: 'the MusicMan hook is not set up on this device (log ⋯ menu → MusicMan hook)',
+  not_configured: 'the MusicMan hook is not set up on this device. The webhook URL and key are saved separately on each device, so open the log ⋯ menu → MusicMan hook and paste them again here',
   bad_key: 'the routine refused the hook key — paste it again in the MusicMan hook settings',
   not_found: 'the hook address was not found — check it in the MusicMan hook settings',
   paused: 'the routine is paused',

@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.5.2',
+    notes: [
+      'No grey bar on the song list. The playing song is marked by its moving bars and colored title, and a tap only lights a row for a moment.',
+      'Send to MusicMan says plainly when the webhook URL and key are missing on this device, and where to paste them again.',
+    ],
+  },
+  {
     version: '2.5.1',
     notes: [
       'Listening time on Metrics now agrees. This week and the last 30 days count the whole time you listened to each song, not just the first half minute.',

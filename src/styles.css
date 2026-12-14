@@ -75,12 +75,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .vinner{position:absolute;inset:0}
 .vrow{position:absolute;left:0;right:0;height:var(--row)}
 .row{height:var(--row);display:flex;align-items:center;gap:6px;padding:0 6px 0 8px;border-radius:12px;transition:background .15s;position:relative}
-.row:hover{background:var(--hover)}
-.row.current{background:color-mix(in srgb,var(--acc) 9%,transparent)}
+/* No sticky highlight: the now-playing song is marked by its equalizer and accent title only. Hover only where a real pointer hovers;
+   touch screens get a brief pressed state instead, so nothing stays grey or sticks after a tap or a scroll. */
+@media (hover:hover) and (pointer:fine){.row:hover{background:var(--hover)}.row:hover .row-play{opacity:1}}
+.row:active{background:var(--surf2)}
 .row.current .row-title{color:var(--acc)}
 .row-art{position:relative;flex:none;border-radius:9px}
 .row-play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;background:rgba(0,0,0,.38);border-radius:9px;opacity:0;transition:opacity .15s}
-.row:hover .row-play,.row.current .row-play{opacity:1}
+.row.current .row-play{opacity:1}
 .row.current .row-play{background:rgba(0,0,0,.25)}
 .row.current .row-art .eq~*{}
 .row-meta{flex:1;min-width:0;padding:0 8px;cursor:pointer}
@@ -134,7 +136,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .card-s{color:var(--mut);font-size:13px}
 .pl-list{display:flex;flex-direction:column;gap:2px}
 .pl-row{display:flex;align-items:center;gap:6px;padding:6px;border-radius:14px}
-.pl-row:hover{background:var(--hover)}
+@media (hover:hover) and (pointer:fine){.pl-row:hover{background:var(--hover)}}
 .pl-open{flex:1;display:flex;align-items:center;gap:14px;text-align:left;min-width:0}
 .pl-meta{display:flex;flex-direction:column;min-width:0}
 .pl-name{font-weight:650;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -230,7 +232,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .lyr-h{margin:16px 0 2px;font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--acc);font-weight:800}
 .lyr-gap{height:8px}
 .queue .q-row{display:flex;align-items:center;gap:6px;border-radius:12px;padding:2px}
-.q-row:hover{background:var(--hover)}
+@media (hover:hover) and (pointer:fine){.q-row:hover{background:var(--hover)}}
 .q-main{flex:1;display:flex;align-items:center;gap:12px;padding:6px;text-align:left;min-width:0}
 .q-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .q-d{color:var(--mut);font-size:13px}
@@ -374,7 +376,7 @@ textarea.field{padding:12px;height:auto}
 .see-all:hover{background:var(--hover)}
 .top li:has(>.m-row){padding:0}
 .m-row{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:5px 6px;margin:0 -6px;width:calc(100% + 12px);border-radius:12px;text-align:left;color:inherit;font:inherit}
-.m-row:hover{background:var(--hover)}
+@media (hover:hover) and (pointer:fine){.m-row:hover{background:var(--hover)}}
 .m-row:active{background:var(--surf2)}
 .m-all{max-height:60vh;overflow-y:auto;padding-right:4px}
 .panel.time{margin-top:14px}

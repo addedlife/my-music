@@ -160,7 +160,8 @@ test('send to MusicMan: hook is runtime config, tagged my-music, falls back to a
   await add(page, 'Needs a fix from MusicMan');
   // no hook yet: the brief is copied instead
   await page.getByTestId('buglog-send').click();
-  await expect(page.locator('.bl-banner')).toContainText('No MusicMan hook');
+  await expect(page.locator('.bl-banner')).toContainText('The MusicMan hook is not set up on this device');
+  await expect(page.locator('.bl-banner')).toContainText('paste them again here');
   expect(await clip(page)).toContain('Needs a fix from MusicMan');
   // set the hook
   await page.getByTestId('buglog-more').click(); await page.getByTestId('buglog-hook').click();

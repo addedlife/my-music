@@ -53,7 +53,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
       '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
   }
   return '<div class="row' + (isCur ? ' current' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
-    '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', playing) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
+    '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + (st.plays ? ' · <span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '') + '</div></div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +

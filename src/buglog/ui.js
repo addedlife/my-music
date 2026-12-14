@@ -322,7 +322,7 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
     else if (act === 'attach') fileInput.click();
     else if (act === 'mic') toggleMic();
     else if (act === 'copylist') { const ok = await copyText(copyForTeam(store.bugs, { appVersion: version })); toast(ok ? 'List for the coding team copied (with ticket ids)' : 'Could not copy'); }
-    else if (act === 'send') { if (!getHook()) { const ok = await copyText(runBrief(store.bugs, { appVersion: version })); banner('No MusicMan hook is set on this device, so the brief is on your clipboard: paste it into the MusicMan chat. Set the hook in the ⌄ menu to send in one tap.', 'error'); if (!ok) toast('Could not copy'); return; } b.disabled = true; try { await sendTickets(null); } finally { b.disabled = false; } }
+    else if (act === 'send') { if (!getHook()) { const ok = await copyText(runBrief(store.bugs, { appVersion: version })); banner('The MusicMan hook is not set up on this device. The webhook URL and key are saved separately on each device, so paste them again here: log ⋯ menu → MusicMan hook. Meanwhile the brief is on your clipboard: paste it into the MusicMan chat.', 'error'); if (!ok) toast('Could not copy'); return; } b.disabled = true; try { await sendTickets(null); } finally { b.disabled = false; } }
     else if (act === 'more') {
       menu(b, [
         { id: 'brief', label: 'Copy full run brief', icon: 'link' }, { id: 'list', label: 'Copy open list', icon: 'queue' }, { id: 'json', label: 'Download log (JSON)', icon: 'download' },
