@@ -1,1 +1,1 @@
-{"version":"2.7.0","build":"f50f3a5ddb44","buildTime":"2026-12-14T18:24:54.970Z","minSafeVersion":"0.0.0","notes":["Delete Song is in the song menu. It moves the Drive file to the trash and takes the song out of your library and playlists.","Drive thumbnails finish once and stay done. Songs with no cover are remembered and skipped, and failed ones wait for the button."]}
+{"version":"2.7.1","build":"336f9fb06b60","buildTime":"2026-12-14T18:31:25.156Z","minSafeVersion":"0.0.0","notes":["Google sign-in works again. One wrong character in the built-in sign-in ID is corrected."]}
