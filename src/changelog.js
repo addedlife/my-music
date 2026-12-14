@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.7.1',
+    notes: [
+      'Google sign-in works again. One wrong character in the built-in sign-in ID is corrected.',
+    ],
+  },
+  {
     version: '2.7.0',
     notes: [
       'Delete Song is in the song menu. It moves the Drive file to the trash and takes the song out of your library and playlists.',
