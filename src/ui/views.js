@@ -275,16 +275,17 @@ function thumbsPanel(ctx) {
   const s = th.snapshot(); const ad = ctx.adapter;
   let label;
   if (s.state === 'running') label = 'Drive thumbnails ' + s.done + '/' + s.total;
-  else if (s.state === 'done') label = 'Drive thumbnails ' + s.done + '/' + s.total + ' set';
+  else if (s.state === 'done') label = 'Drive thumbnails Done ' + s.done + '/' + s.total + ' set';
   else if (s.state === 'needs-access') label = 'Drive thumbnails need editing permission';
   else if (s.state === 'signed-out') label = 'Sign in to set Drive thumbnails';
   else if (s.state === 'offline') label = 'Drive thumbnails paused (offline)';
   else if (s.state === 'error') label = 'Drive thumbnails ' + s.done + '/' + s.total + (s.failed ? ', ' + s.failed + ' failed' : '');
   else label = ad.hasValidToken() && th.allowed() ? 'Drive thumbnails start on their own' : 'Drive thumbnails are not set yet';
-  const note = s.message || 'Puts each song cover on its file in Google Drive, so Drive shows it too. Only the file details change, never the song.';
+  const counts = s.state === 'done' && (s.skipped || s.failed) ? [s.skipped ? s.skipped + ' skipped (no usable cover)' : '', s.failed ? s.failed + ' failed' : ''].filter(Boolean).join(', ') + '. ' : '';
+  const note = counts + (s.message && !counts ? s.message : s.failed && s.state === 'done' ? 'Tap Set Drive thumbnails now to retry the failed ones.' : 'Puts each song cover on its file in Google Drive, so Drive shows it too. Only the file details change, never the song.');
   const busy = s.state === 'running';
   return '<section class="panel"><h2 class="sec-h">' + icon('sparkle', 18) + 'Drive thumbnails</h2><p data-testid="thumbs-status"><b>' + escapeHtml(label) + '</b><br><span class="muted small">' + escapeHtml(note) + '</span></p>' +
-    '<div class="progress' + (busy ? ' live' : '') + '" data-testid="thumbs-progress"><i style="width:' + (s.total ? Math.round(s.done / s.total * 100) : 0) + '%"></i></div>' +
+    '<div class="progress' + (busy ? ' live' : '') + '" data-testid="thumbs-progress"><i style="width:' + (s.total ? Math.round(Math.min(s.total, s.done + s.skipped + s.failed) / s.total * 100) : 0) + '%"></i></div>' +
     '<div class="row-btns"><button class="btn tonal sm" data-o="thumbs-now" data-testid="thumbs-now"' + (busy ? ' disabled' : '') + '>Set Drive thumbnails now</button></div></section>';
 }
 function stat(label, value, id) { return '<div class="stat" data-testid="stat-' + id + '"><span class="stat-l">' + label + '</span><span class="stat-v">' + value + '</span></div>'; }
