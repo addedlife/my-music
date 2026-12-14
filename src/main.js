@@ -215,6 +215,10 @@ A.importState = async (file) => {
 };
 
 // ---------- shell ----------
+// iPad/iPhone Safari and Chrome: block pinch (gesture events) and any double-tap zoom the browser still tries.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('dblclick', (e) => { if (!e.target.closest('input,textarea,select,[contenteditable=true]')) e.preventDefault(); }, { passive: false });
+
 function renderShell() {
   $('#app').innerHTML = '<div class="app">' +
     '<nav class="nav" aria-label="Main"><div class="brand"><span class="logo"><img src="./icon-192.png" alt=""></span><span>MusicMan</span></div>' +

@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.5.4',
+    notes: [
+      'Double-tapping no longer zooms the page, and pinching does not zoom either, so MusicMan feels like a regular app.',
+      'Quick taps no longer select text. Tapping a text box no longer zooms in. Double-tap a title to edit it still works.',
+    ],
+  },
+  {
     version: '2.5.3',
     notes: [
       'The Offline & Sync tab is now Settings, with a gear icon. Everything on it is the same.',

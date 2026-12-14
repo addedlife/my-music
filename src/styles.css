@@ -468,3 +468,13 @@ textarea.field{padding:12px;height:auto}
 @media (max-width: 600px) { .ed-f { grid-template-columns: 1fr; gap: 2px; } .ed-l { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; } }
 
 .row-meta,.np-titles h2{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+
+/* Native-app feel: no browser double-tap zoom or pinch zoom, no accidental text selection on quick taps.
+   pan-x pan-y keeps scrolling but turns off double-tap and pinch zoom (iOS ignores user-scalable=no, this it honours).
+   Double-tap-to-edit still works: it listens to clicks, which still fire. Text fields stay selectable. */
+html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body,.app,button,.row,.card,.pl-row,.m-row,.q-row,.tab,.chip{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,a,.view-in,.scroller,.tab,.chip,.ic,.card,.row,.pl-row,.m-row,.q-row,[role=button],summary,label{touch-action:pan-x pan-y}
+input,textarea,select,[contenteditable=true],.lyrics,.bl-row-text,.bl-note{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+/* iOS zooms the page when a focused field's text is under 16px. Keep 16px on touch screens only. */
+@media (pointer:coarse){input,textarea,select,.field,.field.sm,.notes,.bl-text{font-size:16px!important}}
