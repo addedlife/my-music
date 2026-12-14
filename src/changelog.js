@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.5.3',
+    notes: [
+      'The Offline & Sync tab is now Settings, with a gear icon. Everything on it is the same.',
+      'Settings stays where you scrolled while thumbnails, downloads and sync update. Metrics and Playlists keep their place too.',
+    ],
+  },
+  {
     version: '2.5.2',
     notes: [
       'No grey bar on the song list. The playing song is marked by its moving bars and colored title, and a tap only lights a row for a moment.',

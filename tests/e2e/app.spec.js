@@ -17,7 +17,7 @@ test.afterEach(() => { expect(errors, errors.join('\n')).toEqual([]); });
 test('navigates all four tabs', async ({ page }) => {
   await boot(page);
   await expect(count(page)).toHaveText('30 songs');
-  for (const [tab, title] of [['playlists', 'Playlists'], ['metrics', 'Metrics'], ['offline', 'Offline & Sync'], ['library', 'Library']]) {
+  for (const [tab, title] of [['playlists', 'Playlists'], ['metrics', 'Metrics'], ['offline', 'Settings'], ['library', 'Library']]) {
     await page.getByTestId('tab-' + tab).click();
     await expect(page.getByTestId('view-' + tab).locator('h1')).toHaveText(title);
   }
@@ -200,7 +200,7 @@ test('playlists: create, add, rename, remove, delete and smart views', async ({ 
   for (const id of ['most-played', 'recent', 'unplayed', 'liked', 'offline']) { await page.getByTestId('smart-' + id).click(); await expect(page.getByTestId('view-title')).toBeVisible(); await page.getByTestId('back').click(); }
 });
 
-test('offline download, Offline filter, and Offline & Sync tab', async ({ page }) => {
+test('offline download, Offline filter, and Settings tab', async ({ page }) => {
   await boot(page);
   await page.getByTestId('search-input').fill('Morning');
   await expect(count(page)).toHaveText('1 song');

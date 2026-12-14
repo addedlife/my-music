@@ -9,6 +9,14 @@ import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
 import { APP_VERSION, releaseLabel } from '../version.js';
 
+// A view that rebuilds its HTML on background updates (sync, downloads, thumbnails, edits) must not throw the
+// reader back to the top: remember the scroll position and put it back on the new scroller.
+export function keepScroll(root, paint) {
+  const before = root.querySelector('.scroller'); const top = before ? before.scrollTop : 0;
+  paint();
+  const after = root.querySelector('.scroller'); if (after && top) after.scrollTop = top;
+}
+
 // ---------------- shared track list view ----------------
 function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '', rail = null }) {
   // rail: { mode(): 'letters' | 'scrub', label(track): string } puts the fast-scroll strip on the right.
@@ -122,7 +130,7 @@ function emptyLibraryHtml(ctx) {
 export function playlistsView(ctx, root) {
   const det = ctx.ui.playlistDetail;
   if (det) return playlistDetail(ctx, root, det);
-  const render = () => {
+  const render = () => keepScroll(root, () => {
     const pls = livePlaylists(ctx.store.state);
     const svCount = (id) => smartViewTracks(id, ctx.store.tracks, ctx.store.state, ctx.store.offline).length;
     root.innerHTML = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Playlists</h1><button class="btn primary sm" data-testid="new-playlist">' + icon('plus', 16) + 'New Playlist</button></div></header>' +
@@ -131,7 +139,7 @@ export function playlistsView(ctx, root) {
         const first = ctx.store.byId.get(p.trackIds[0]);
         return '<div class="pl-row" data-pl="' + escapeHtml(p.id) + '" data-testid="playlist-row"><button class="pl-open" data-open="' + escapeHtml(p.id) + '">' + (first ? artHtml(first, 'md') : '<div class="art md" style="' + artStyle({ fileId: p.id }) + '">' + icon('playlist', 22) + '</div>') + '<span class="pl-meta"><span class="pl-name" dir="auto">' + escapeHtml(p.name) + '</span><span class="pl-sub">' + p.trackIds.length + ' songs</span></span></button><button class="ic" data-plplay="' + escapeHtml(p.id) + '" aria-label="Play playlist">' + icon('play', 18) + '</button><button class="ic" data-plmore="' + escapeHtml(p.id) + '" aria-label="Playlist options" data-testid="playlist-more">' + icon('more', 19) + '</button></div>';
       }).join('') + '</div>' : '<div class="empty small"><p>No playlists yet. Create one, or add songs from any song’s ⋯ menu.</p></div>') + '</section></div>';
-  };
+  });
   render();
   root.onclick = async (e) => {
     if (e.target.closest('[data-testid="new-playlist"]')) { const p = await ctx.actions.newPlaylist(); if (p) render(); return; }
@@ -199,7 +207,7 @@ const fmtMin = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? Math.
 
 export function metricsView(ctx, root) {
   let lists = {};
-  const render = () => {
+  const render = () => keepScroll(root, () => {
     const m = computeMetrics(ctx);
     const maxH = Math.max(1, ...m.hist);
     const bars = (list) => { const mx = Math.max(1, ...list.map(([, o]) => o.songs)); return list.map(([k, o]) => '<div class="bk"><span class="bk-l" dir="auto">' + escapeHtml(k) + '</span><span class="bk-bar"><i style="width:' + (o.songs / mx * 100).toFixed(1) + '%"></i></span><span class="bk-v">' + o.songs + '<small> · ' + o.plays + ' plays</small></span></div>').join('') || '<p class="muted">No data yet.</p>'; };
@@ -238,7 +246,7 @@ export function metricsView(ctx, root) {
       panel('rising') + panel('played', { testid: 'top-list' }) + panel('skipped', { head: skipHead }) + panel('never', { head: neverHead, limit: 4 }) + ratings + panel('recent', { testid: 'recent-list', limit: 6 }) +
       '<section class="panel"><h2 class="sec-h">Top Styles</h2>' + bars(m.byStyle) + '</section>' +
       '</div></div>';
-  };
+  });
   render();
   const playFrom = (key, i, shuffle = false) => { const ids = lists[key].items.map((x) => x.t.fileId); if (ids.length) ctx.engine.playList(ids, i, { shuffle }); };
   root.onclick = (e) => {
@@ -281,7 +289,7 @@ function thumbsPanel(ctx) {
 }
 function stat(label, value, id) { return '<div class="stat" data-testid="stat-' + id + '"><span class="stat-l">' + label + '</span><span class="stat-v">' + value + '</span></div>'; }
 
-// ---------------- Offline & Sync ----------------
+// ---------------- Settings (was Offline & Sync) ----------------
 export function offlineView(ctx, root) {
   const render = async () => {
     const sync = ctx.sync.status; const ad = ctx.adapter;
@@ -291,7 +299,7 @@ export function offlineView(ctx, root) {
     const conn = ad.kind === 'mock' ? '<span class="dot ok"></span>Demo library (no Google account)' : !ad.isConfigured() ? '<span class="dot"></span>Not set up' : ad.hasValidToken() ? '<span class="dot ok"></span>Connected to Google Drive' : '<span class="dot warn"></span>Signed out — your library still works offline';
     const syncLabel = { idle: 'Not synced yet', ok: 'Up to date', syncing: sync.message || 'Syncing…', error: 'Error: ' + sync.message, auth: 'Reconnect to sync', offline: 'Offline — will sync later' }[sync.state] || '';
     const dlPct = prog.total ? ((prog.done + prog.failed) / prog.total) * 100 : 0;
-    root.innerHTML = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Offline & Sync</h1></div></header><div class="o-grid">' +
+    const html = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Settings</h1></div></header><div class="o-grid">' +
       '<section class="panel"><h2 class="sec-h">' + icon('cloud', 18) + 'Google Drive</h2><p class="conn" data-testid="conn-status">' + conn + '</p><div class="row-btns">' +
         (ad.kind !== 'mock' && ad.isConfigured() && !ad.hasValidToken() ? '<button class="btn primary sm" data-o="connect" data-testid="connect">Connect Google Drive</button>' : '') +
         (ad.kind !== 'mock' && ad.hasValidToken() ? '<button class="btn ghost sm" data-o="disconnect">Sign out</button>' : '') +
@@ -308,6 +316,7 @@ export function offlineView(ctx, root) {
       '<section class="panel"><h2 class="sec-h">' + icon('sparkle', 18) + 'About</h2><p class="muted small" data-testid="about-version">MusicMan <b>v' + APP_VERSION + '</b>' + (releaseLabel() ? ' · Released ' + escapeHtml(releaseLabel()) : '') + '</p><div class="row-btns"><button class="btn tonal sm" data-o="whatsnew" data-testid="about-whatsnew">What\'s new</button><button class="btn tonal sm" data-o="checkupdate" data-testid="about-check">Check for updates</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">Backup</h2><p class="muted small">Export your ratings, play counts, notes and playlists as JSON, or import a backup (it merges, never overwrites).</p><div class="row-btns"><button class="btn tonal sm" data-o="export" data-testid="export-state">' + icon('download', 16) + 'Export State JSON</button><label class="btn tonal sm file-btn">' + icon('upload', 16) + 'Import State JSON<input type="file" accept="application/json,.json" data-testid="import-state" hidden></label></div></section>' +
       '</div></div>';
+    keepScroll(root, () => { root.innerHTML = html; });
   };
   render();
   root.onclick = async (e) => {

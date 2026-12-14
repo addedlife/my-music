@@ -33,7 +33,7 @@ const thumbs = new DriveThumbnails({ adapter, art, tracks: () => store.tracks, g
 const edits = new EditManager({ adapter, store, onExtraChanged: () => sync.pushExtra() });
 const downloads = new DownloadManager({ adapter, store, concurrency: 3, onBlob: (t, blob) => art.request(t, { high: false, blob }).catch(() => {}) });
 
-const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Offline & Sync', 'sync']];
+const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Settings', 'gear']];
 
 const ctx = {
   store, adapter, sync, downloads, edits, thumbs, engine: null, actions: {},

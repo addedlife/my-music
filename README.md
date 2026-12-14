@@ -8,7 +8,7 @@ Vite + vanilla ES modules. No server, no analytics; nothing loads until you sign
 - `node scripts/generate-index.mjs <csv> <mp3-dir> <out.json>` builds `library-index.json` (kept out of git)
 - `node scripts/screenshots.mjs` writes review screenshots to `screenshots-review/` (gitignored; needs a preview server on :4174)
 
-Setup (in the app: Offline & Sync → Setup): Google Cloud project with the Drive API, OAuth consent screen in Testing with your
+Setup (in the app: Settings → Setup): Google Cloud project with the Drive API, OAuth consent screen in Testing with your
 account as a Test User, Web OAuth client with this app's origin. Paste Client ID + Drive folder ID (the folder holding
 `library-index.json` and `MP3s/`). Scopes: `drive.readonly` + `drive.file` (falls back to `drive.appdata` for player-state.json if needed).
 
@@ -27,7 +27,7 @@ rising songs, most played, most skipped and skip rate, never played, top rated v
 - Real SemVer `major.minor.patch` in `src/version.js` (`APP_VERSION`), mirrored in `package.json`. Major = product generation, set by hand only when the owner says so. A `feat:` release bumps minor and resets patch to 0. A `fix:`/`style:` release bumps patch only. Bump from the current value, never from a git-log count.
 - Every release adds an entry at the top of `src/changelog.js` in the same commit: plain words, what is different on screen, one or two short sentences, 170 characters max, no em-dashes, no semicolons, no history ("it used to"). `npm run check:release` enforces it and `npm run build` runs it first.
 - The release moment is stamped by the build (`__BUILD_TIME__`), never typed, and shown in the device's own time zone with the zone named. The commit subject ends with the version (e.g. "Song editing 2.3.0"). No git tags or GitHub releases (neither Shamash nor RabbiMetrics uses them).
-- In the app: the version label (menu foot on desktop, About on Offline & Sync) opens What's new and All releases; a dot shows while an update waits; the first minutes after a reload say "Updated".
+- In the app: the version label (menu foot on desktop, About on Settings) opens What's new and All releases; a dot shows while an update waits; the first minutes after a reload say "Updated".
 
 ## Shipping a release
 1. Bump `APP_VERSION` and `package.json`, add the changelog entry.

@@ -3,7 +3,7 @@ export function captureContext({ ctx, engine, version = '', now = new Date() } =
   const w = typeof window !== 'undefined' ? window : {};
   const nav = typeof navigator !== 'undefined' ? navigator : {};
   const tab = ctx && ctx.ui && ctx.ui.tab;
-  const names = { library: 'Library', playlists: 'Playlists', metrics: 'Metrics', offline: 'Offline & Sync' };
+  const names = { library: 'Library', playlists: 'Playlists', metrics: 'Metrics', offline: 'Settings' };
   let screen = names[tab] || tab || 'unknown';
   if (tab === 'playlists' && ctx.ui.playlistDetail) screen += ' › playlist';
   const sheet = typeof document !== 'undefined' && document.querySelector('#sheet:not([hidden])');

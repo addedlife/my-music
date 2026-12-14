@@ -11,7 +11,7 @@ async function boot(page, url = '/?demo=1') {
 }
 const thumbState = (page) => page.evaluate(() => { const a = window.__dmp.adapter; const m = a.thumbs || new Map(); return { writes: a.thumbWrites || 0, files: [...m.entries()].map(([id, t]) => ({ id, hash: t.hash, mime: t.mimeType, urlsafe: /^[A-Za-z0-9_-]+={0,2}$/.test(t.image), len: t.image.length, writes: t.writes })) }; });
 
-test('@phone Drive thumbnails: set in the background for every song with a cover, marked, shown in Offline & Sync', async ({ page }) => {
+test('@phone Drive thumbnails: set in the background for every song with a cover, marked, shown in Settings', async ({ page }) => {
   await boot(page);
   // demo: every fourth song has no cover (demo-004, 008, ... 028) = 7 songs
   await expect.poll(async () => (await thumbState(page)).files.length, { timeout: 20000 }).toBe(23);
