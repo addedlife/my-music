@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.7.0',
+    notes: [
+      'Delete Song is in the song menu. It moves the Drive file to the trash and takes the song out of your library and playlists.',
+      'Drive thumbnails finish once and stay done. Songs with no cover are remembered and skipped, and failed ones wait for the button.',
+    ],
+  },
+  {
     version: '2.6.0',
     notes: [
       'No more setup screen. Your Drive sign-in is built in, so signing in with Google is the only step.',

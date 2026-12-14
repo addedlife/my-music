@@ -147,12 +147,15 @@ A.trackMenu = (anchor, id) => {
     { sep: true }, { header: 'Add to playlist' },
     ...pls.map((p) => ({ id: 'pl:' + p.id, label: p.name, icon: 'playlist', testid: 'menu-pl' })),
     { id: 'newpl', label: 'New Playlist…', icon: 'plus', testid: 'menu-new-playlist' },
+    { sep: true },
+    { id: 'delete', label: 'Delete Song', icon: 'trash', danger: true, testid: 'menu-delete' },
   ], async (v) => {
     if (v === 'next') { ctx.engine.playNext(id); toast('Playing next'); }
     else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
     else if (v === 'dl') A.toggleDownload(id);
     else if (v === 'like') A.toggleLike(id);
     else if (v === 'edit') A.editSong(id);
+    else if (v === 'delete') A.deleteSong(id);
     else if (v === 'newpl') A.newPlaylist([id]);
     else if (v.startsWith('pl:')) { const pid = v.slice(3); const n = store.mutate((s) => C.addToPlaylist(s, pid, [id])); toast(n ? 'Added to “' + store.state.playlists[pid].name + '”' : 'Already in that playlist'); }
   }, { testid: 'track-menu' });
@@ -180,12 +183,38 @@ A.allowEditing = ({ quiet = false } = {}) => {
     return false;
   });
 };
+// Delete for real: trash the Drive file and take the song out of the library for good (see sync.deleteTrack).
+A.deleteSong = async (id) => {
+  const track = store.byId.get(id);
+  if (!track) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) { toast('You are offline. Connect to delete a song from Drive.', { kind: 'err' }); return; }
+  if (!adapter.hasValidToken()) { toast('Sign in to Google Drive to delete a song.', { action: 'Sign in', onAction: () => A.connect(), timeout: 6000 }); return; }
+  if (adapter.hasEditAccess && !adapter.hasEditAccess()) {
+    toast('Allow editing so the app can move the file to the Drive trash.', { action: 'Allow', timeout: 8000, onAction: async () => { if (await A.allowEditing({ quiet: true })) A.deleteSong(id); } });
+    return;
+  }
+  const ok = await confirmBox('Delete “' + track.title + '”?', 'The Drive file goes to the trash, where it can be recovered for 30 days. The song leaves your library and playlists, and its downloaded copy on this device is removed.', { ok: 'Delete', danger: true });
+  if (!ok) return;
+  try {
+    const { warnings } = await sync.deleteTrack(id);
+    const inPlaylists = C.livePlaylists(store.state).filter((pl) => pl.trackIds.includes(id));
+    if (inPlaylists.length) store.mutate((st) => { for (const pl of inPlaylists) C.removeFromPlaylist(st, pl.id, id); });
+    await downloads.forget(id);
+    await edits.drop(id);
+    if (ctx.engine) ctx.engine.removeTrack(id);
+    toast(warnings.length ? 'Song deleted. It will finish syncing to your other devices.' : 'Song deleted');
+  } catch (e) {
+    if (e && e.name === 'EditAccessError') toast('Allow editing so the app can move the file to the Drive trash.', { action: 'Allow', timeout: 8000, onAction: async () => { if (await A.allowEditing({ quiet: true })) A.deleteSong(id); } });
+    else if (e && e.name === 'AuthRequiredError') toast('Sign in to Google Drive to delete a song.', { action: 'Sign in', onAction: () => A.connect(), timeout: 6000 });
+    else toast((e && e.message) || 'Could not delete the song', { kind: 'err' });
+  }
+};
 // Drive thumbnails: asks for the edit permission first when it is missing (called from a tap).
 A.setDriveThumbnails = async () => {
   if (!thumbs.supported()) return;
   if (!adapter.hasValidToken()) { A.connect(); return; }
   if (!thumbs.allowed()) { const ok = await A.allowEditing({ quiet: false }); if (!ok || !thumbs.allowed()) return; }
-  thumbs.run();
+  thumbs.run({ manual: true });
 };
 A.saveEdit = async (id, changes, access) => {
   if (!Object.keys(changes).length) { toast('No changes'); return; }
@@ -255,13 +284,14 @@ function renderBanner() {
 async function boot() {
   initUpdates();
   renderShell();
-  const [index, extra, state, deviceId, indexMeta, pinned] = await Promise.all([idb.metaGet('index'), idb.metaGet('extraTracks'), idb.metaGet('state'), idb.metaGet('deviceId'), idb.metaGet('indexMeta'), idb.pinnedIds()]);
+  const [index, extra, state, deviceId, indexMeta, pinned, deleted] = await Promise.all([idb.metaGet('index'), idb.metaGet('extraTracks'), idb.metaGet('state'), idb.metaGet('deviceId'), idb.metaGet('indexMeta'), idb.pinnedIds(), idb.metaGet('deletedIds')]);
   store.deviceId = deviceId || (crypto.randomUUID ? crypto.randomUUID() : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
   if (!deviceId) idb.metaSet('deviceId', store.deviceId);
   if (state) { try { store.state = C.sanitizeState(state); } catch {} }
   C.reconcileHistoryListen(store.state); // history from older versions only kept the first ~30 s of each play
   store.indexMeta = indexMeta || null;
   store.offline = new Set(pinned || []);
+  if (deleted && deleted.length) store.setDeleted(deleted);
   await edits.init();
   store.setIndex(index || { tracks: [] }, extra || []);
   await Promise.race([art.init(), new Promise((r) => setTimeout(r, 1500))]); // cached covers are in memory before the first row renders
