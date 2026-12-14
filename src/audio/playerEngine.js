@@ -105,6 +105,28 @@ export class PlayerEngine extends EventTarget {
     this.invalidatePrefetch(); this.emitChange();
   }
   jumpTo(pos) { if (pos >= 0 && pos < this.queue.length) this.loadIndex(pos, 'skip'); }
+  // A deleted song leaves the queue; if it was playing, move to the next song (or stop when none is left).
+  removeTrack(id) {
+    const wasCurrent = this.current && this.current.id === id;
+    const wasPlaying = this.isPlaying;
+    const at = this.index;
+    this.queue = this.queue.filter((x) => x !== id);
+    this.baseQueue = this.baseQueue.filter((x) => x !== id);
+    if (this.prefetched && this.prefetched.id === id) { URL.revokeObjectURL(this.prefetched.url); this.prefetched = null; }
+    if (this.prefetching && this.prefetching.id === id) { this.prefetching.ctl.abort(); this.prefetching = null; }
+    if (!wasCurrent) {
+      if (this.current) this.index = Math.max(0, this.queue.indexOf(this.current.id));
+      this.invalidatePrefetch(); this.emitChange(); return;
+    }
+    if (this.queue.length) { this.loadIndex(Math.min(at, this.queue.length - 1), 'change', { autoplay: wasPlaying }); return; }
+    this.finalize('change');
+    if (this.fetchCtl) this.fetchCtl.abort();
+    this.current = null; this.index = -1; this.loading = false;
+    try { this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); } catch {}
+    if (this.currentUrl) { URL.revokeObjectURL(this.currentUrl); this.currentUrl = null; }
+    this.setPlaybackState('none');
+    this.emitChange();
+  }
   upNext() { return this.queue.slice(this.index + 1); }
 
   toggleShuffle() {
