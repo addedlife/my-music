@@ -1,1 +1,1 @@
-{"version":"2.7.1","build":"336f9fb06b60","buildTime":"2026-12-14T18:31:25.156Z","minSafeVersion":"0.0.0","notes":["Google sign-in works again. One wrong character in the built-in sign-in ID is corrected."]}
+{"version":"2.7.2","build":"e094597c2269","buildTime":"2026-12-14T18:35:48.589Z","minSafeVersion":"0.0.0","notes":["Devices that saved the wrong sign-in ID now repair it by themselves on open."]}
