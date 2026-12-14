@@ -1,6 +1,6 @@
 import * as idb from '../storage/idb.js';
 import { mergePlayerState, sanitizeState, reconcileHistoryListen } from '../state/crdt.js';
-import { trackFromDriveFile, mergeExtraTracks } from '../drive/adapter.js';
+import { trackFromDriveFile, mergeExtraTracks, filterDeletedTracks } from '../drive/adapter.js';
 
 export class SyncManager extends EventTarget {
   constructor({ adapter, store }) {
@@ -13,6 +13,12 @@ export class SyncManager extends EventTarget {
   async init() {
     this.lastPulledModifiedTime = (await idb.metaGet('lastPulledModifiedTime')) || '';
     this.status.lastSyncAt = (await idb.metaGet('lastSyncAt')) || 0;
+    const deleted = await idb.metaGet('deletedIds').catch(() => null);
+    if (deleted && deleted.length) {
+      const before = this.store.deleted.length;
+      this.store.setDeleted(deleted);
+      if (this.store.deleted.length !== before && this.store.rawIndex) this.store.setIndex(this.store.rawIndex);
+    }
   }
   setStatus(state, message = '') { this.status = { ...this.status, state, message }; this.dispatchEvent(new Event('status')); }
 
@@ -26,7 +32,7 @@ export class SyncManager extends EventTarget {
     this.store.indexMeta = { id: meta.id, md5Checksum: meta.md5Checksum || '', modifiedTime: meta.modifiedTime || '' };
     // Drop locally-added tracks that the index now contains.
     const ids = new Set(index.tracks.map((t) => t.fileId));
-    const extra = this.store.extraTracks.filter((t) => !ids.has(t.fileId));
+    const extra = this.store.extraTracks.filter((t) => !ids.has(t.fileId) && !this.store.deletedIds.has(t.fileId));
     await Promise.all([idb.metaSet('index', index), idb.metaSet('indexMeta', this.store.indexMeta), idb.metaSet('extraTracks', extra)]);
     this.store.setIndex(index, extra);
     return true;
@@ -75,17 +81,25 @@ export class SyncManager extends EventTarget {
 
   indexIds() { return new Set(this.store.tracks.filter((t) => !t.addedFromDrive).map((t) => t.fileId)); }
 
-  // Pull songs other devices found with Sync New Files (library-extra.json) into this device.
+  // Pull songs other devices found with Sync New Files (library-extra.json) into this device,
+  // along with deletion tombstones: a song deleted on any device leaves this library too.
   async pullExtra() {
     if (!this.adapter.getExtraMeta) return null;
     const meta = await this.adapter.getExtraMeta();
     if (!meta) return null;
     const data = await this.adapter.readExtra(meta.id);
     const remote = data && Array.isArray(data.tracks) ? data.tracks : [];
-    const merged = mergeExtraTracks(this.store.extraTracks, remote, this.indexIds());
-    if (merged.length !== this.store.extraTracks.length) {
-      await idb.metaSet('extraTracks', merged);
-      const index = (await idb.metaGet('index')) || { tracks: [] };
+    const remoteDeleted = data && Array.isArray(data.deleted) ? data.deleted : []; // older files have no deleted list
+    const deletedBefore = this.store.deleted.length;
+    if (remoteDeleted.length) this.store.setDeleted(remoteDeleted);
+    const merged = mergeExtraTracks(this.store.extraTracks, remote, this.indexIds(), this.store.deletedIds);
+    const changed = merged.length !== this.store.extraTracks.length
+      || merged.some((t, i) => t.fileId !== (this.store.extraTracks[i] || {}).fileId)
+      || this.store.deleted.length !== deletedBefore
+      || this.store.tracks.some((t) => this.store.deletedIds.has(t.fileId));
+    if (changed) {
+      await Promise.all([idb.metaSet('extraTracks', merged), idb.metaSet('deletedIds', this.store.deleted)]);
+      const index = (await idb.metaGet('index')) || this.store.rawIndex || { tracks: [] };
       this.store.setIndex(index, merged);
     }
     return meta;
@@ -93,7 +107,43 @@ export class SyncManager extends EventTarget {
   async pushExtra() {
     if (!this.adapter.writeExtra) return;
     const meta = await this.pullExtra();
-    await this.adapter.writeExtra({ version: 1, updatedAt: new Date().toISOString(), tracks: this.store.extraTracks }, meta ? meta.id : null);
+    await this.adapter.writeExtra({ version: 1, updatedAt: new Date().toISOString(), tracks: filterDeletedTracks(this.store.extraTracks, this.store.deletedIds), deleted: this.store.deleted }, meta ? meta.id : null);
+  }
+
+  // Delete a song for real: trash the Drive file, then make the deletion stick everywhere.
+  // The tombstone goes to library-extra.json, the song comes out of library-index.json in Drive,
+  // and this device filters it out of every future index. Throws only when the trash itself fails
+  // (nothing has changed then); later steps report warnings instead of undoing a done deletion.
+  async deleteTrack(fileId) {
+    if (!this.adapter.trashFile) throw new Error('Deleting songs is not available here');
+    await this.adapter.trashFile(fileId);
+    const warnings = [];
+    this.store.setDeleted([{ fileId, at: Date.now() }]);
+    this.store.driveInfo.delete(fileId);
+    const extra = filterDeletedTracks(this.store.extraTracks, this.store.deletedIds);
+    const raw = this.store.rawIndex || (await idb.metaGet('index').catch(() => null)) || { tracks: [] };
+    const localIndex = { ...raw, tracks: filterDeletedTracks(raw.tracks, this.store.deletedIds) };
+    await Promise.all([idb.metaSet('deletedIds', this.store.deleted), idb.metaSet('extraTracks', extra), idb.metaSet('index', localIndex)]).catch(() => {});
+    this.store.setIndex(localIndex, extra);
+    // Rewrite library-index.json in Drive without the song (and any other tombstoned songs),
+    // re-read right before writing so other changes are not lost.
+    if (this.adapter.writeIndex && this.adapter.getIndexMeta) {
+      try {
+        const meta = await this.adapter.getIndexMeta();
+        if (meta) {
+          const index = await this.adapter.downloadJson(meta.id);
+          if (index && Array.isArray(index.tracks) && index.tracks.some((t) => this.store.deletedIds.has(t.fileId))) {
+            index.tracks = filterDeletedTracks(index.tracks, this.store.deletedIds);
+            const w = await this.adapter.writeIndex(meta.id, index);
+            this.store.indexMeta = { id: meta.id, md5Checksum: (w && w.md5Checksum) || '', modifiedTime: (w && w.modifiedTime) || '' };
+            await Promise.all([idb.metaSet('index', index), idb.metaSet('indexMeta', this.store.indexMeta)]);
+            this.store.setIndex(index, this.store.extraTracks);
+          }
+        }
+      } catch (e) { warnings.push('index'); }
+    }
+    try { await this.pushExtra(); } catch (e) { warnings.push('extra'); }
+    return { warnings };
   }
 
   // One listing of the MP3s folder gives the current size + modifiedTime of every file: how we notice files replaced in place.
@@ -111,8 +161,9 @@ export class SyncManager extends EventTarget {
 
   syncNewFiles() {
     return this.run('Looking for new files…', async () => {
+      await this.pullExtra().catch(() => {}); // pick up deletions from other devices first
       const files = await this.adapter.listMp3Files();
-      const known = new Set(this.store.tracks.map((t) => t.fileId));
+      const known = new Set([...this.store.tracks.map((t) => t.fileId), ...this.store.deletedIds]);
       const added = files.filter((f) => !known.has(f.id)).map(trackFromDriveFile);
       if (added.length) {
         const extra = [...this.store.extraTracks, ...added];
