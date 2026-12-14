@@ -2,6 +2,7 @@
 // Pure merge logic is exported for tests; BugStore is the stateful wrapper.
 import { appendNote, noteKey, OWNER } from './notes.js';
 import { statusId } from './model.js';
+import { getHookRecord, applyHookRecord, mergeHook } from './hook.js';
 
 export const SCHEMA = 'my-music-buglog/1';
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -37,17 +38,18 @@ export function mergeLogs(a, b) {
   for (const bug of [...(a.bugs || []), ...(b.bugs || [])]) { if (bug && bug.id) map.set(bug.id, mergeBug(map.get(bug.id), bug)); }
   for (const [id, at] of Object.entries(deleted)) { const bug = map.get(id); if (bug && at >= (bug.updatedAtMs || bug.createdAtMs || 0)) map.delete(id); }
   const bugs = [...map.values()].sort((p, q) => (q.createdAtMs || 0) - (p.createdAtMs || 0));
-  return { bugs, deleted };
+  const hook = mergeHook(a.hook, b.hook);
+  return hook ? { bugs, deleted, hook } : { bugs, deleted };
 }
 
 export function toRemote(log, { appVersion = '' } = {}) {
   return {
     schema: SCHEMA, app: 'MusicMan', repo: 'addedlife/my-music', appVersion, updatedAtMs: Date.now(),
     howToUse: 'Tickets filed in the MusicMan app. To answer: append to a ticket\'s notes ({at, atMs, text}) and set updatedAtMs to now. To close: add a note, set status "resolved", verifiedBy, verifiedAtMs and updatedAtMs. Never replace the notes array.',
-    bugs: log.bugs, deleted: log.deleted || {},
+    bugs: log.bugs, deleted: log.deleted || {}, ...(log.hook ? { hook: log.hook } : {}),
   };
 }
-const canon = (log) => JSON.stringify({ b: log.bugs, d: log.deleted || {} });
+const canon = (log) => JSON.stringify({ b: log.bugs, d: log.deleted || {}, h: log.hook || null });
 
 export function makeBug({ text, type = 'bug', context = null, attachments = [], now = Date.now(), id = newId() }) {
   const t = String(text || '').trim();
@@ -118,13 +120,16 @@ export class BugStore extends EventTarget {
         }
         // 2) merge with the remote log
         const meta = await remote.find();
-        let merged = { bugs: this.bugs, deleted: this.deleted };
+        const localHook = getHookRecord();
+        let merged = { bugs: this.bugs, deleted: this.deleted, ...(localHook ? { hook: localHook } : {}) };
         let remoteCanon = null;
         if (meta) {
           const r = await remote.read(meta.id);
-          const rl = { bugs: Array.isArray(r && r.bugs) ? r.bugs : [], deleted: (r && r.deleted) || {} };
+          const rl = { bugs: Array.isArray(r && r.bugs) ? r.bugs : [], deleted: (r && r.deleted) || {}, ...(r && r.hook ? { hook: r.hook } : {}) };
           remoteCanon = canon(rl); merged = mergeLogs(merged, rl);
         }
+        // Restore the winning hook to this device, so a reload or a new device never asks for the key again.
+        if (merged.hook) applyHookRecord(merged.hook);
         this.bugs = merged.bugs; this.deleted = merged.deleted;
         if (!meta || canon(merged) !== remoteCanon) await remote.write(toRemote(merged, { appVersion }), meta ? meta.id : undefined);
         this.pending = false; this.lastSyncMs = Date.now(); this.syncState = 'ok';

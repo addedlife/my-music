@@ -203,21 +203,21 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
   async function hookSettings() {
     const h = getHook();
     const r = await modal({ title: 'MusicMan hook', testid: 'hook-modal', wide: true,
-      body: '<p class="muted small">The webhook address and key of the MusicMan routine that works this log. They are saved <b>only on this device</b> — never in the app’s code or in a setup link.</p>' +
+      body: '<p class="muted small">The webhook address and key of the MusicMan routine that works this log. Save them once and they follow your Drive sign-in to every device. Never in the app’s code or in a setup link.</p>' +
         '<label class="lbl">Webhook URL<input class="field" name="url" data-testid="hook-url" placeholder="https://…" value="' + escapeHtml(h ? h.url : '') + '" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
         '<label class="lbl">Key<input class="field" name="key" type="password" data-testid="hook-key" placeholder="' + (h ? maskKey(h.key) + ' (leave blank to keep)' : 'Paste the routine key') + '" autocomplete="off"></label>' +
-        '<p class="small muted" data-testid="hook-status">' + (h ? 'A hook is saved on this device.' : 'No hook saved. “Send to MusicMan” will copy the brief instead.') + '</p>',
+        '<p class="small muted" data-testid="hook-status">' + (h ? 'A hook is saved. It follows your Drive sign-in, so you will not be asked again.' : 'No hook saved yet. Paste it once here and it follows your Drive sign-in.') + '</p>',
       actions: [{ id: 'remove', label: 'Remove', danger: false }, { id: 'test', label: 'Test' }, { id: 'save', label: 'Save', primary: true, testid: 'hook-save' }] });
     if (!r) return;
     const url = (r.values.url || '').trim(); const key = (r.values.key || '').trim() || (h ? h.key : '');
-    if (r.action === 'remove') { saveHook({}); toast('MusicMan hook removed'); return; }
+    if (r.action === 'remove') { saveHook({}); trySync(); toast('MusicMan hook removed'); return; }
     if (!validHookUrl(url)) { toast('Enter the https:// webhook address', { kind: 'err' }); return; }
     if (!key) { toast('Paste the routine key', { kind: 'err' }); return; }
-    saveHook({ url, key });
+    saveHook({ url, key }); trySync();
     if (r.action === 'test') {
       const res = await sendToMusicMan({ test: true, source: 'bot-hooks-form', event: 'webhook.test', app: 'MusicMan', repo: 'addedlife/my-music', count: 0, ids: [] });
       toast(res.ok ? (res.unconfirmed ? 'Sent to MusicMan' : 'MusicMan accepted the test') : 'Test failed: ' + reasonWords(res.reason, res.status), { kind: res.ok ? '' : 'err', timeout: 5000 });
-    } else toast('MusicMan hook saved on this device');
+    } else toast('MusicMan hook saved. It follows your Drive sign-in.');
   }
 
   // ---------- list ----------
@@ -322,7 +322,7 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
     else if (act === 'attach') fileInput.click();
     else if (act === 'mic') toggleMic();
     else if (act === 'copylist') { const ok = await copyText(copyForTeam(store.bugs, { appVersion: version })); toast(ok ? 'List for the coding team copied (with ticket ids)' : 'Could not copy'); }
-    else if (act === 'send') { if (!getHook()) { const ok = await copyText(runBrief(store.bugs, { appVersion: version })); banner('The MusicMan hook is not set up on this device. The webhook URL and key are saved separately on each device, so paste them again here: log ⋯ menu → MusicMan hook. Meanwhile the brief is on your clipboard: paste it into the MusicMan chat.', 'error'); if (!ok) toast('Could not copy'); return; } b.disabled = true; try { await sendTickets(null); } finally { b.disabled = false; } }
+    else if (act === 'send') { if (!getHook()) { const ok = await copyText(runBrief(store.bugs, { appVersion: version })); banner('The MusicMan hook is not saved yet. Paste it once here, log ⋯ menu, MusicMan hook, and it follows your Drive sign-in to every device. Meanwhile the brief is on your clipboard: paste it into the MusicMan chat.', 'error'); if (!ok) toast('Could not copy'); return; } b.disabled = true; try { await sendTickets(null); } finally { b.disabled = false; } }
     else if (act === 'more') {
       menu(b, [
         { id: 'brief', label: 'Copy full run brief', icon: 'link' }, { id: 'list', label: 'Copy open list', icon: 'queue' }, { id: 'json', label: 'Download log (JSON)', icon: 'download' },
