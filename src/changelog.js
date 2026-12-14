@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.6.0',
+    notes: [
+      'No more setup screen. Your Drive sign-in is built in, so signing in with Google is the only step.',
+      'The bug log hook key is saved once and follows your Drive sign-in. Reloads and new devices keep it.',
+    ],
+  },
+  {
     version: '2.5.4',
     notes: [
       'Double-tapping no longer zooms the page, and pinching does not zoom either, so MusicMan feels like a regular app.',
