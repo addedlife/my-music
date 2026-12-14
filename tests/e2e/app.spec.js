@@ -290,14 +290,14 @@ test('setup modal and self-clearing #setup= hash', async ({ page }) => {
   expect(cfg).toEqual({ clientId: 'test-client.apps.googleusercontent.com', folderId: 'TESTFOLDER123' });
 });
 
-test('google mode without setup shows onboarding (no network calls needed)', async ({ page }) => {
+test('google mode shows one sign-in button, no setup instructions', async ({ page }) => {
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await expect(page.getByTestId('empty-setup')).toBeVisible();
+  await expect(page.getByTestId('empty-signin')).toBeVisible();
+  await expect(page.getByTestId('empty-signin')).toHaveText('Sign in with Google');
+  await expect(page.getByTestId('empty-setup')).toHaveCount(0);
   expect(await page.evaluate(() => typeof window.__dmp)).toBe('undefined'); // edge case 8
-  await page.getByTestId('empty-setup').click();
-  await expect(page.getByTestId('setup-modal')).toBeVisible();
 });
 
 test('search clear button only shows with text', async ({ page }) => {
