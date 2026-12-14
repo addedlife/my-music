@@ -19,7 +19,8 @@ test('@phone Drive thumbnails: set in the background for every song with a cover
   expect(s.files.every((f) => f.urlsafe && f.len > 100 && /^image\/(jpeg|png)$/.test(f.mime))).toBe(true);
   expect(s.files.some((f) => f.id === 'demo-004')).toBe(false);
   await page.getByTestId('tab-offline').click();
-  await expect(page.getByTestId('thumbs-status')).toContainText('Drive thumbnails 23/30 set');
+  await expect(page.getByTestId('thumbs-status')).toContainText('Drive thumbnails Done 23/30 set');
+  await expect(page.getByTestId('thumbs-status')).toContainText('7 skipped (no usable cover)');
   // idempotent: asking again writes nothing new
   const before = (await thumbState(page)).writes;
   await page.getByTestId('thumbs-now').click();
