@@ -3,7 +3,7 @@ import { mergeLogs, mergeBug, BugStore, makeBug, newId, toRemote, unionNotes } f
 import { appendNote, threadNotes, awaitingCoder, noteAuthor } from '../../src/buglog/notes.js';
 import { matchesFilter, truncate, displayText, formatRel, sequenceNumbers, TRUNCATE_AT } from '../../src/buglog/model.js';
 import { copyForTeam, runBrief, contextLine, ticketText } from '../../src/buglog/handoff.js';
-import { buildPayload, sendToMusicMan, getHook, saveHook, classify, reasonWords, maskKey, validHookUrl } from '../../src/buglog/hook.js';
+import { buildPayload, sendToMusicMan, getHook, saveHook, getHookRecord, applyHookRecord, mergeHook, classify, reasonWords, maskKey, validHookUrl } from '../../src/buglog/hook.js';
 import { platformOf } from '../../src/buglog/context.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
@@ -163,5 +163,38 @@ describe('MusicMan hook (runtime config, tagged for my-music)', () => {
     const aborted = async () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; };
     expect(await sendToMusicMan({}, { hook, online: () => true, fetchImpl: aborted })).toMatchObject({ ok: false, reason: 'timeout' });
     expect(await sendToMusicMan({}, { hook, online: () => false, fetchImpl: blocked })).toMatchObject({ ok: false, reason: 'offline' }); expect(calls).toBe(2);
+  });
+});
+
+describe('hook follows Drive sign-in (bug-log.json sync)', () => {
+  it('mergeHook: newest wins, tombstone removal wins, missing side loses', () => {
+    const old = { url: 'https://hook.example/x', key: 'K1', updatedAtMs: 100 };
+    const tomb = { url: '', key: '', updatedAtMs: 200 };
+    expect(mergeHook(old, tomb)).toEqual(tomb);
+    expect(mergeHook(tomb, old)).toEqual(tomb);
+    expect(mergeHook(null, old)).toEqual(old);
+    expect(mergeHook(old, null)).toEqual(old);
+    expect(mergeHook(null, null)).toBeNull();
+  });
+  it('saveHook stamps updatedAtMs and removal leaves a tombstone, not a blank', () => {
+    const st = mem();
+    saveHook({ url: 'https://hook.example/x', key: 'K1' }, st, 100);
+    expect(getHookRecord(st)).toEqual({ url: 'https://hook.example/x', key: 'K1', updatedAtMs: 100 });
+    saveHook({}, st, 200);
+    expect(getHook(st)).toBeNull();
+    expect(getHookRecord(st)).toEqual({ url: '', key: '', updatedAtMs: 200 });
+  });
+  it('mergeLogs and toRemote carry the hook; a fresh device restores it', () => {
+    const hook = { url: 'https://hook.example/x', key: 'K1', updatedAtMs: 100 };
+    const merged = mergeLogs({ bugs: [], deleted: {} }, { bugs: [], deleted: {}, hook });
+    expect(merged.hook).toEqual(hook);
+    expect(toRemote(merged).hook).toEqual(hook);
+    expect(toRemote({ bugs: [], deleted: {} }).hook).toBeUndefined();
+    const fresh = mem();
+    expect(applyHookRecord(merged.hook, fresh)).toEqual({ url: hook.url, key: hook.key });
+    expect(getHook(fresh)).toEqual({ url: hook.url, key: hook.key });
+    // A newer tombstone from Drive clears the restored hook again.
+    applyHookRecord({ url: '', key: '', updatedAtMs: 300 }, fresh);
+    expect(getHook(fresh)).toBeNull();
   });
 });
