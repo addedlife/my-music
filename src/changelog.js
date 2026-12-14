@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.7.2',
+    notes: [
+      'Devices that saved the wrong sign-in ID now repair it by themselves on open.',
+    ],
+  },
+  {
     version: '2.7.1',
     notes: [
       'Google sign-in works again. One wrong character in the built-in sign-in ID is corrected.',
