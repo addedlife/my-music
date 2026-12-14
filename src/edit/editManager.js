@@ -18,6 +18,12 @@ export class EditManager extends EventTarget {
   }
   setStatus(state, message = '') { this.status = { state, message }; this.dispatchEvent(new Event('status')); }
   pending() { return this.queue.length; }
+  // A deleted song's waiting edits go with it, so they can never write to the trashed file.
+  async drop(fileId) {
+    const before = this.queue.length;
+    this.queue = this.queue.filter((e) => e.fileId !== fileId);
+    if (this.queue.length !== before) { await this.persist(); this.applyOverrides(); }
+  }
   isPending(fileId) { return this.queue.some((e) => e.fileId === fileId); }
   applyOverrides(refresh = true) {
     const m = new Map();
