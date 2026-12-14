@@ -6,7 +6,7 @@ const CFG_KEY = 'dmp:config';
 // The owner's Drive sign-in is built in, so no device ever asks for IDs: one Google sign-in is the whole setup.
 // These are public OAuth client and folder IDs, not secrets. Saved values (setup link or Settings) win over them.
 export const DEFAULT_CONFIG = {
-  clientId: '57381884668-qusuecn2me8e6t6pbcp09dhpf07aolar.apps.googleusercontent.com',
+  clientId: '57381884668-qusuecn2me8e6t6pbcp09dhpfo7aolar.apps.googleusercontent.com',
   folderId: '1WJoo7ZFNvcUm5d3bd0EPOVjU6u0zPbGn',
 };
 export function mergeConfig(saved) {
