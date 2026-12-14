@@ -1,6 +1,7 @@
 import { createEmptyState, getTrackStats } from './crdt.js';
 import * as idb from '../storage/idb.js';
 import { buildSearchString, formatDuration } from '../utils/normalize.js';
+import { mergeDeleted, deletedIdSet } from '../drive/adapter.js';
 
 const listeners = new Map();
 
@@ -9,19 +10,26 @@ export const store = {
   state: createEmptyState(), deviceId: '',
   offline: new Set(), downloading: new Set(), lruIds: new Set(),
   stale: new Set(), driveInfo: new Map(), // stale = offline copies that no longer match the Drive file; driveInfo = fileId -> { size, modifiedTime }
-  extraTracks: [], indexMeta: null, overrides: new Map(), rawIndex: null, hasInstrumental: false,
+  extraTracks: [], deleted: [], deletedIds: new Set(), indexMeta: null, overrides: new Map(), rawIndex: null, hasInstrumental: false,
   models: [], archives: [],
 
   on(evt, fn) { if (!listeners.has(evt)) listeners.set(evt, new Set()); listeners.get(evt).add(fn); return () => listeners.get(evt).delete(fn); },
   emit(evt, data) { for (const fn of listeners.get(evt) || []) { try { fn(data); } catch (e) { console.error(e); } } },
 
+  // Deletion tombstones (see drive/adapter.js): merged newest-wins, applied by every setIndex.
+  setDeleted(deleted) {
+    this.deleted = mergeDeleted(this.deleted, deleted);
+    this.deletedIds = deletedIdSet(this.deleted);
+    return this.deleted;
+  },
+
   setIndex(index, extra = this.extraTracks) {
-    this.extraTracks = extra || [];
+    this.extraTracks = (extra || []).filter((t) => t && t.fileId && !this.deletedIds.has(t.fileId));
     this.rawIndex = index;
     const all = [];
     const seen = new Set();
     for (let t of [...((index && index.tracks) || []), ...this.extraTracks]) {
-      if (!t || !t.fileId || seen.has(t.fileId)) continue;
+      if (!t || !t.fileId || seen.has(t.fileId) || this.deletedIds.has(t.fileId)) continue;
       seen.add(t.fileId);
       const o = this.overrides.get(t.fileId); if (o) t = { ...t, ...o }; // edits not yet saved to Drive
       const durationSec = Number(t.durationSec) || 0;
