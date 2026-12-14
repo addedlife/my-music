@@ -89,7 +89,7 @@ export function libraryView(ctx, root) {
   clearBtn.onclick = () => { input.value = ''; ui.query = ''; clearBtn.hidden = true; v.update(); input.focus(); };
   root.addEventListener('click', (e) => {
     if (e.target.closest('[data-testid="clear-filters"]')) { ui.query = ''; input.value = ''; clearBtn.hidden = true; ui.filters = defaultFilters(); renderPills(); v.update(); return; }
-    if (e.target.closest('[data-action="setup"]')) { ctx.actions.openSetup(); return; }
+    if (e.target.closest('[data-action="signin"]')) { ctx.actions.connect(); return; }
     if (e.target.closest('[data-action="demo"]')) { location.href = location.pathname + '?demo=1'; return; }
     if (e.target.closest('[data-testid="download-view"]')) { ctx.actions.downloadMany(ctx.actions.currentFilteredIds(), ui.query || activeFilterCount(ui.filters) ? 'this search & filter' : 'all'); return; }
     const p = e.target.closest('[data-pill]');
@@ -123,7 +123,7 @@ export function libraryView(ctx, root) {
 }
 
 function emptyLibraryHtml(ctx) {
-  return '<div class="empty-ic">' + icon('cloud', 30) + '</div><h3>Connect your music</h3><p>Link the Google Drive folder that holds your MP3s and library-index.json. Nothing is uploaded anywhere else.</p><div class="row-btns"><button class="btn primary" data-action="setup" data-testid="empty-setup">Set up Google Drive</button><button class="btn tonal" data-action="demo">Try the demo</button></div>';
+  return '<div class="empty-ic">' + icon('cloud', 30) + '</div><h3>Your music is in Google Drive</h3><p>Sign in once and your library loads. Nothing to set up.</p><div class="row-btns"><button class="btn primary" data-action="signin" data-testid="empty-signin">Sign in with Google</button><button class="btn tonal" data-action="demo">Try the demo</button></div>';
 }
 
 // ---------------- Playlists ----------------
