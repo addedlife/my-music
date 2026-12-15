@@ -4,15 +4,15 @@ import { mustStayLeft, resetSideways } from '../../src/ui/noDrift.js';
 
 describe('modelInfo: where a song came from', () => {
   it('reads the SongGenerator.io path out of the real model strings', () => {
-    expect(modelInfo('Suno 4.5 (chirp-auk / SG Fusion)')).toEqual({ raw: 'Suno 4.5 (chirp-auk / SG Fusion)', name: 'Suno 4.5', engine: 'chirp-auk', via: 'SG.io Fusion', label: 'Suno 4.5 (via SG.io Fusion)' });
+    expect(modelInfo('Suno 4.5 (chirp-auk / SG Fusion)')).toEqual({ raw: 'Suno 4.5 (chirp-auk / SG Fusion)', name: 'Suno 4.5', engine: 'chirp-auk', via: 'SG Fusion', label: 'Suno 4.5 (chirp-auk, via SG Fusion)' });
     const plus = modelInfo('Suno 4.5+ (chirp-bluejay / SG FusionPlus)');
-    expect(plus.label).toBe('Suno 4.5+ (via SG.io FusionPlus)');
+    expect(plus.label).toBe('Suno 4.5+ (chirp-bluejay, via SG FusionPlus)');
     expect(plus.engine).toBe('chirp-bluejay');
   });
   it('handles a path with no engine name and any order', () => {
-    expect(modelInfo('Suno 4.5 (SG Fusion)').label).toBe('Suno 4.5 (via SG.io Fusion)');
-    expect(modelInfo('Suno 4.5 (SG Fusion / chirp-auk)')).toMatchObject({ engine: 'chirp-auk', via: 'SG.io Fusion' });
-    expect(modelInfo('Suno 4.5 (SongGenerator Fusion)').label).toBe('Suno 4.5 (via SG.io Fusion)');
+    expect(modelInfo('Suno 4.5 (SG Fusion)').label).toBe('Suno 4.5 (via SG Fusion)');
+    expect(modelInfo('Suno 4.5 (SG Fusion / chirp-auk)')).toMatchObject({ engine: 'chirp-auk', via: 'SG Fusion', label: 'Suno 4.5 (chirp-auk, via SG Fusion)' });
+    expect(modelInfo('Suno 4.5 (SongGenerator Fusion)').label).toBe('Suno 4.5 (via SG Fusion)');
   });
   it('keeps a model with no SongGenerator path exactly as written', () => {
     expect(modelInfo('Model Alpha (demo)').label).toBe('Model Alpha (demo)');
@@ -22,7 +22,7 @@ describe('modelInfo: where a song came from', () => {
     expect(shortModel('Suno 4.5 (chirp-auk / SG Fusion)')).toBe('Suno 4.5'); // list rows stay short
   });
   it('gives older songs a plain fallback', () => {
-    expect(sourceInfo({ model: 'Suno 4.5 (chirp-auk / SG Fusion)' })).toEqual({ known: true, label: 'Suno 4.5 (via SG.io Fusion)', engine: 'chirp-auk' });
+    expect(sourceInfo({ model: 'Suno 4.5 (chirp-auk / SG Fusion)' })).toEqual({ known: true, label: 'Suno 4.5 (chirp-auk, via SG Fusion)', engine: 'chirp-auk' });
     expect(sourceInfo({ model: '' })).toMatchObject({ known: false, label: 'Model not recorded' });
     expect(sourceInfo({ model: '', addedFromDrive: true })).toMatchObject({ known: false, label: 'Added from Drive, model not recorded' });
     expect(sourceInfo(null).known).toBe(false);

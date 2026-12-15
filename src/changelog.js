@@ -8,7 +8,7 @@ export const CHANGELOG = [
   {
     version: '2.8.0',
     notes: [
-      'Now Playing shows where a song came from, like Suno 4.5 (via SG.io Fusion), under the title. Older songs say the model was not recorded.',
+      'Now Playing shows where a song came from, like Suno 4.5 (chirp-auk, via SG Fusion), under the title. Older songs say the model was not recorded.',
       'Long song titles stay inside the phone screen, and the view snaps back to the left edge if anything ever shifts it.',
       'The bug log button now uses the same icon color as the other round buttons.',
     ],

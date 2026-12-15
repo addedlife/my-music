@@ -49,7 +49,7 @@ test('Now Playing says where the song came from, with a fallback for songs witho
   await loadLong(page, { model: 'Suno 4.5 (chirp-auk / SG Fusion)' });
   await page.evaluate(() => { const c = window.__dmp; const t = c.store.tracks.find((x) => x.model); c.engine.playList([t.fileId], 0, { shuffle: false }); });
   await page.getByTestId('mini-open').click();
-  await expect(page.getByTestId('np-source')).toContainText('Suno 4.5 (via SG.io Fusion)');
+  await expect(page.getByTestId('np-source')).toHaveText('Suno 4.5 (chirp-auk, via SG Fusion)');
   await expect(page.getByTestId('np-source')).toContainText('chirp-auk');
   // a song with no model recorded
   await page.evaluate(() => { const c = window.__dmp; const t = c.store.tracks.find((x) => !x.model); if (t) c.engine.playList([t.fileId], 0, { shuffle: false }); });

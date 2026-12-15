@@ -25,10 +25,10 @@ export function mountPlayer(ctx) {
     updateTime();
   };
 
-  // Where the song came from: the model, plus the SongGenerator.io path when the library says it went through SG.io.
+  // Where the song came from, on one line: the model, then the engine and the SG path, like "Suno 4.5 (chirp-auk, via SG Fusion)".
   const sourceHtml = (t) => {
     const s = sourceInfo(t);
-    return '<p class="np-src' + (s.known ? '' : ' unknown') + '" dir="auto" data-testid="np-source"><span class="np-src-l">' + escapeHtml(s.label) + '</span>' + (s.engine ? '<span class="np-src-e"> · ' + escapeHtml(s.engine) + '</span>' : '') + '</p>';
+    return '<p class="np-src' + (s.known ? '' : ' unknown') + '" dir="auto" data-testid="np-source"><span class="np-src-l">' + escapeHtml(s.label) + '</span>' + '</p>';
   };
 
   const controlsHtml = () => {

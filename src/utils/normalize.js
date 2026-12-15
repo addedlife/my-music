@@ -75,8 +75,9 @@ export function isSectionHeader(line) {
  * Splits a library "Model" string such as "Suno 4.5 (chirp-auk / SG Fusion)" into what it says.
  *   name    "Suno 4.5"                       the model people know it by
  *   engine  "chirp-auk"                      the provider's own build name, when there is one
- *   via     "SG.io Fusion"                   the SongGenerator.io path, when the string names one
- *   label   "Suno 4.5 (via SG.io Fusion)"    what Now Playing shows
+ *   via     "SG Fusion"                      the SongGenerator path, when the string names one
+ *   label   "Suno 4.5 (chirp-auk, via SG Fusion)" what Now Playing shows, on one line
+ *                                            (no engine name: "Suno 4.5 (via SG Fusion)")
  * A parenthesis that is not a SongGenerator path (the demo library's "(demo)") stays as written.
  */
 export function modelInfo(model) {
@@ -88,9 +89,9 @@ export function modelInfo(model) {
   const isSg = (p) => /^SG\b/i.test(p) || /song\s*generator/i.test(p);
   const sg = parts.find(isSg);
   if (!sg) return { raw, name: raw, engine: '', via: '', label: raw };
-  const via = sg.replace(/^SG(?:\.io)?\b\s*/i, 'SG.io ').replace(/^song\s*generator(?:\.io)?\b\s*/i, 'SG.io ').trim();
+  const via = sg.replace(/^SG(?:\.io)?\b\s*/i, 'SG ').replace(/^song\s*generator(?:\.io)?\b\s*/i, 'SG ').trim();
   const engine = parts.filter((p) => p !== sg).join(' / ');
-  return { raw, name: m[1], engine, via, label: m[1] + ' (via ' + via + ')' };
+  return { raw, name: m[1], engine, via, label: m[1] + ' (' + (engine ? engine + ', ' : '') + 'via ' + via + ')' };
 }
 
 /** What Now Playing says about where a song came from, with a plain fallback for songs that carry no model. */
