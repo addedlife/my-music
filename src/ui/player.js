@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { makeDoubleTap } from './doubleTap.js';
 import { $, artHtml, starsHtml, menu } from './components.js';
-import { escapeHtml, formatDuration, isSectionHeader, shortModel } from '../utils/normalize.js';
+import { escapeHtml, formatDuration, isSectionHeader, shortModel, sourceInfo } from '../utils/normalize.js';
 import { SPEEDS, SLEEP_OPTIONS } from '../audio/playerEngine.js';
 
 export function mountPlayer(ctx) {
@@ -25,12 +25,18 @@ export function mountPlayer(ctx) {
     updateTime();
   };
 
+  // Where the song came from: the model, plus the SongGenerator.io path when the library says it went through SG.io.
+  const sourceHtml = (t) => {
+    const s = sourceInfo(t);
+    return '<p class="np-src' + (s.known ? '' : ' unknown') + '" dir="auto" data-testid="np-source"><span class="np-src-l">' + escapeHtml(s.label) + '</span>' + (s.engine ? '<span class="np-src-e"> · ' + escapeHtml(s.engine) + '</span>' : '') + '</p>';
+  };
+
   const controlsHtml = () => {
     const t = E.track; const st = ctx.store.stats(t.fileId);
     const off = ctx.store.offline.has(t.fileId), dl = ctx.store.downloading.has(t.fileId);
     const sleepLbl = E.sleep === 'off' ? 'Sleep' : E.sleep === 'track' ? 'End of track' : Math.max(1, Math.ceil((E.sleepEndsAt - Date.now()) / 60000)) + 'm';
     return '<div class="np-art-wrap">' + artHtml(t, 'xl' + (E.isPlaying ? ' playing' : '')) + '</div>' +
-      '<div class="np-head"><div class="np-titles"><h2 dir="auto" data-testid="np-title" title="Double-tap to edit">' + escapeHtml(t.title) + '</h2><p class="np-sub">' + escapeHtml([shortModel(t.model), t.archive].filter(Boolean).join(' · ')) + (st.plays ? ' · ' + st.plays + ' plays' : '') + '</p></div>' +
+      '<div class="np-head"><div class="np-titles"><h2 dir="auto" data-testid="np-title" title="Double-tap to edit">' + escapeHtml(t.title) + '</h2><p class="np-sub">' + escapeHtml([t.archive, st.plays ? st.plays + ' plays' : ''].filter(Boolean).join(' · ')) + '</p>' + sourceHtml(t) + '</div>' +
       '<button class="ic lg heart' + (st.liked ? ' on' : '') + '" data-p="like" aria-label="Like" data-testid="np-heart">' + icon(st.liked ? 'heartFill' : 'heart', 26) + '</button></div>' +
       starsHtml(st.rating, { size: 26, cls: 'np-stars', testid: 'np-stars' }) +
       '<div class="seek"><input type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek" data-testid="seek"><div class="times"><span data-testid="time-cur">0:00</span><span data-testid="time-dur"></span></div></div>' +

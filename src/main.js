@@ -20,6 +20,7 @@ import { openEditSheet } from './ui/editSheet.js';
 import { mountBuglog } from './buglog/ui.js';
 import { computeStale, canAutoRefresh } from './offline/staleness.js';
 import { initUpdates, mountUpdates, versionLabelHtml } from './ui/update.js';
+import { installNoDrift, resetSideways } from './ui/noDrift.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO_MODE = params.get('demo');
@@ -246,6 +247,7 @@ A.importState = async (file) => {
 // ---------- shell ----------
 // iPad/iPhone Safari and Chrome: block pinch (gesture events) and any double-tap zoom the browser still tries.
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+installNoDrift(); // nothing scrolls sideways, and anything that drifts is put back at once
 document.addEventListener('dblclick', (e) => { if (!e.target.closest('input,textarea,select,[contenteditable=true]')) e.preventDefault(); }, { passive: false });
 
 function renderShell() {
@@ -272,6 +274,7 @@ function renderView() {
   root.replaceChildren(fresh);
   const fn = { library: libraryView, playlists: playlistsView, metrics: metricsView, offline: offlineView }[ctx.ui.tab];
   ctx.view = fn(ctx, fresh);
+  resetSideways(); // every screen change starts at the left edge
 }
 
 function renderBanner() {

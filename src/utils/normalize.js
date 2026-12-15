@@ -71,6 +71,37 @@ export function isSectionHeader(line) {
   return /^\s*\[[^\]]+\]\s*$/.test(line || '');
 }
 
+/**
+ * Splits a library "Model" string such as "Suno 4.5 (chirp-auk / SG Fusion)" into what it says.
+ *   name    "Suno 4.5"                       the model people know it by
+ *   engine  "chirp-auk"                      the provider's own build name, when there is one
+ *   via     "SG.io Fusion"                   the SongGenerator.io path, when the string names one
+ *   label   "Suno 4.5 (via SG.io Fusion)"    what Now Playing shows
+ * A parenthesis that is not a SongGenerator path (the demo library's "(demo)") stays as written.
+ */
+export function modelInfo(model) {
+  const raw = String(model || '').trim();
+  if (!raw) return { raw: '', name: '', engine: '', via: '', label: '' };
+  const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(raw);
+  if (!m || !m[1]) return { raw, name: raw, engine: '', via: '', label: raw };
+  const parts = m[2].split('/').map((p) => p.trim()).filter(Boolean);
+  const isSg = (p) => /^SG\b/i.test(p) || /song\s*generator/i.test(p);
+  const sg = parts.find(isSg);
+  if (!sg) return { raw, name: raw, engine: '', via: '', label: raw };
+  const via = sg.replace(/^SG(?:\.io)?\b\s*/i, 'SG.io ').replace(/^song\s*generator(?:\.io)?\b\s*/i, 'SG.io ').trim();
+  const engine = parts.filter((p) => p !== sg).join(' / ');
+  return { raw, name: m[1], engine, via, label: m[1] + ' (via ' + via + ')' };
+}
+
+/** What Now Playing says about where a song came from, with a plain fallback for songs that carry no model. */
+export function sourceInfo(track) {
+  const t = track || {};
+  const mi = modelInfo(t.model);
+  if (mi.label) return { known: true, label: mi.label, engine: mi.engine };
+  if (t.addedFromDrive) return { known: false, label: 'Added from Drive, model not recorded', engine: '' };
+  return { known: false, label: 'Model not recorded', engine: '' };
+}
+
 export function shortModel(model) {
   const m = String(model || '').trim();
   if (!m) return '';
