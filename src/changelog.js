@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.8.1',
+    notes: [
+      'Library list rows now show where a song came from too, like Suno 4.5 (via SG Fusion).',
+    ],
+  },
+  {
     version: '2.8.0',
     notes: [
       'Now Playing shows where a song came from, like Suno 4.5 (chirp-auk, via SG Fusion), under the title. Older songs say the model was not recorded.',

@@ -103,6 +103,13 @@ export function sourceInfo(track) {
   return { known: false, label: 'Model not recorded', engine: '' };
 }
 
+/** The short source form for list rows: "Suno 4.5 (via SG Fusion)", with no engine name. Any other model keeps today's short form. */
+export function rowSource(model) {
+  const mi = modelInfo(model);
+  if (mi.via) return mi.name + ' (via ' + mi.via + ')';
+  return shortModel(model);
+}
+
 export function shortModel(model) {
   const m = String(model || '').trim();
   if (!m) return '';

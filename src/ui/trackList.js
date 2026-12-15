@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { artHtml, starsHtml } from './components.js';
 import { makeDoubleTap } from './doubleTap.js';
-import { escapeHtml, shortModel } from '../utils/normalize.js';
+import { escapeHtml, rowSource } from '../utils/normalize.js';
 
 export const ROW_H = 64;
 
@@ -40,7 +40,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   const playing = isCur && ctx.engine.isPlaying;
   const off = ctx.store.offline.has(t.fileId);
   const dling = ctx.store.downloading.has(t.fileId);
-  const sub = [shortModel(t.model), t.archive].filter(Boolean).map(escapeHtml).join(' · ');
+  const sub = [rowSource(t.model), t.archive].filter(Boolean).map(escapeHtml).join(' · ');
   const dl = off ? '<button class="ic dl on" data-act="dl" aria-label="Downloaded — remove" title="Saved offline" data-testid="row-offline">' + icon('offline', 20) + '</button>'
     : dling ? '<button class="ic dl busy" data-act="dl" aria-label="Downloading">' + '<span class="spinner"></span></button>'
     : '<button class="ic dl" data-act="dl" aria-label="Download for offline" data-testid="row-download">' + icon('download', 19) + '</button>';
