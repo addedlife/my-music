@@ -63,10 +63,10 @@ function scrubLabel(ctx, sort, t) {
 export function libraryView(ctx, root) {
   const ui = ctx.ui.library;
   const pills = () => {
-    const p = [['all', 'All'], ['liked', 'Liked'], ['unplayed', 'Unplayed'], ['offline', 'Offline'], ['rated', '4★ & up']];
+    const p = [['all', 'All'], ['liked', 'Liked'], ['unplayed', 'Unplayed'], ['unrated', 'Unrated'], ['offline', 'Offline'], ['rated', '4★ & up']];
     if (ctx.store.hasInstrumental) p.push(['instrumental', 'Instrumental']);
     const f = ui.filters;
-    const on = { all: !f.liked && !f.unplayed && !f.offline && !f.minRating && !f.instrumental, liked: f.liked, unplayed: f.unplayed, offline: f.offline, rated: f.minRating >= 4, instrumental: f.instrumental };
+    const on = { all: !f.liked && !f.unplayed && !f.unrated && !f.offline && !f.minRating && !f.instrumental, liked: f.liked, unplayed: f.unplayed, unrated: f.unrated, offline: f.offline, rated: f.minRating >= 4, instrumental: f.instrumental };
     const adv = (f.model ? 1 : 0) + (f.archive ? 1 : 0);
     return '<div class="pills-q">' + p.map(([id, l]) => '<button class="pill' + (on[id] ? ' on' : '') + '" data-pill="' + id + '" data-testid="pill-' + id + '" aria-pressed="' + !!on[id] + '">' + l + '</button>').join('') + '</div>' +
       '<div class="pills-t"><button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
@@ -95,7 +95,7 @@ export function libraryView(ctx, root) {
     const p = e.target.closest('[data-pill]');
     if (p) {
       const f = ui.filters; const id = p.dataset.pill;
-      if (id === 'all') { Object.assign(f, { liked: false, unplayed: false, offline: false, minRating: 0, instrumental: false }); }
+      if (id === 'all') { Object.assign(f, { liked: false, unplayed: false, unrated: false, offline: false, minRating: 0, instrumental: false }); }
       else if (id === 'rated') f.minRating = f.minRating >= 4 ? 0 : 4;
       else f[id] = !f[id];
       renderPills(); v.update(); return;

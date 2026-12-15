@@ -120,7 +120,7 @@ A.moveInPlaylist = (pid, from, to) => store.mutate((s) => C.movePlaylistTrack(s,
 A.filterSummary = () => {
   const u = ctx.ui.library; const f = u.filters; const parts = [];
   if (u.query) parts.push('“' + u.query + '”');
-  if (f.liked) parts.push('Liked'); if (f.unplayed) parts.push('Unplayed'); if (f.offline) parts.push('Offline'); if (f.instrumental) parts.push('Instrumental');
+  if (f.liked) parts.push('Liked'); if (f.unplayed) parts.push('Unplayed'); if (f.unrated) parts.push('Unrated'); if (f.offline) parts.push('Offline'); if (f.instrumental) parts.push('Instrumental');
   if (f.minRating) parts.push(f.minRating + '★ & up'); if (f.model) parts.push(f.model.replace(/\s*\(.*\)$/, '')); if (f.archive) parts.push(f.archive);
   return parts.length ? parts.join(' · ') : 'All songs (no search or filters)';
 };

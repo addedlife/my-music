@@ -69,7 +69,8 @@ export function mountPlayer(ctx) {
 
   const renderSheet = (full = false) => {
     if (!sheetOpen) return;
-    const t = E.track; if (!t) { closeSheet(); return; }
+    const t = E.track;
+    if (!t) { if (!E.current) closeSheet(); return; } // a song being deleted, with the next one already on its way, keeps Now Playing open
     if (!sheet.querySelector('.sheet-panel')) {
       sheet.innerHTML = '<div class="sheet-back" data-p="close"></div><div class="sheet-panel" role="dialog" aria-label="Now Playing" data-testid="now-playing"><div class="sheet-glow"></div><button class="grab" data-p="close" aria-label="Close Now Playing" data-testid="sheet-close">' + icon('chevronDown', 26) + '</button><div class="np-grid"><section class="np-main"></section><section class="np-side"></section></div></div>';
     }

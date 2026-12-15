@@ -13,11 +13,11 @@ export const SORTS = [
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 export function defaultFilters() {
-  return { model: '', archive: '', minRating: 0, unplayed: false, liked: false, offline: false, instrumental: false };
+  return { model: '', archive: '', minRating: 0, unrated: false, unplayed: false, liked: false, offline: false, instrumental: false };
 }
 
 export function activeFilterCount(f) {
-  return (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
+  return (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unrated ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
 }
 
 export function filterTracks(tracks, { query = '', filters = defaultFilters(), stateTracks = {}, offlineIds = new Set(), searchIndex = new Map() } = {}) {
@@ -28,9 +28,10 @@ export function filterTracks(tracks, { query = '', filters = defaultFilters(), s
     if (f.archive && t.archive !== f.archive) return false;
     if (f.instrumental && !t.instrumental) return false;
     if (f.offline && !offlineIds.has(t.fileId)) return false;
-    if (f.minRating || f.unplayed || f.liked) {
+    if (f.minRating || f.unrated || f.unplayed || f.liked) {
       const s = getTrackStats(stateTracks[t.fileId]);
       if (f.minRating && s.rating < f.minRating) return false;
+      if (f.unrated && s.rating > 0) return false; // no star rating yet, played or not
       if (f.unplayed && s.plays > 0) return false;
       if (f.liked && !s.liked) return false;
     }

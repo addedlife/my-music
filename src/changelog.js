@@ -6,6 +6,17 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.9.0',
+    notes: [
+      'The Library has an Unrated pill. It lists every song with no stars, played or not, so you can grade them.',
+      'Previous goes back to the song that really played before, in any shuffle or filter mode, and restarts a song that is more than 3 seconds in.',
+      'The bug log button is now just Send. Send settings (the gear) save several bot credentials and mark one live, plus an optional Muse email.',
+      'With Muse live, Send also opens an email draft to Muse with the open tickets written in. The ticket text is copied too.',
+      'The bug log footer has Copy live tickets and View all tickets, a searchable list of every open and resolved ticket. The other export options are gone.',
+      'Deleting the song in Now Playing keeps the sheet open and moves on to the next song.',
+    ],
+  },
+  {
     version: '2.8.1',
     notes: [
       'Library list rows now show where a song came from too, like Suno 4.5 (via SG Fusion).',

@@ -1,5 +1,6 @@
 import { PlaySession, listenDelta, wallDelta } from './playTracker.js';
 import { makeToneWav } from '../drive/wav.js';
+import { pushHistory, prevAction } from './playHistory.js';
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 export const SLEEP_OPTIONS = [
@@ -18,6 +19,7 @@ export class PlayerEngine extends EventTarget {
     document.body.appendChild(a);
     this.audio = a;
     this.queue = []; this.baseQueue = []; this.index = -1;
+    this.history = []; // ids of songs that really played before the current one, newest last (what Previous returns to)
     this.shuffle = false; this.repeat = 'off'; this.rate = 1; this.sleep = 'off'; this.sleepEndsAt = 0; this.sleepTimer = null;
     this.current = null; this.currentUrl = null; this.prefetched = null; this.prefetching = null; this.fetchCtl = null;
     this.loading = false; this.lastError = '';
@@ -112,13 +114,14 @@ export class PlayerEngine extends EventTarget {
     const at = this.index;
     this.queue = this.queue.filter((x) => x !== id);
     this.baseQueue = this.baseQueue.filter((x) => x !== id);
+    this.history = this.history.filter((x) => x !== id);
     if (this.prefetched && this.prefetched.id === id) { URL.revokeObjectURL(this.prefetched.url); this.prefetched = null; }
     if (this.prefetching && this.prefetching.id === id) { this.prefetching.ctl.abort(); this.prefetching = null; }
     if (!wasCurrent) {
       if (this.current) this.index = Math.max(0, this.queue.indexOf(this.current.id));
       this.invalidatePrefetch(); this.emitChange(); return;
     }
-    if (this.queue.length) { this.loadIndex(Math.min(at, this.queue.length - 1), 'change', { autoplay: wasPlaying }); return; }
+    if (this.queue.length) { this.loadIndex(Math.min(at, this.queue.length - 1), 'change', { autoplay: wasPlaying, fromHistory: true }); return; }
     this.finalize('change');
     if (this.fetchCtl) this.fetchCtl.abort();
     this.current = null; this.index = -1; this.loading = false;
@@ -172,9 +175,11 @@ export class PlayerEngine extends EventTarget {
     if (s.eventId && this.onSessionListen) this.onSessionListen(s.eventId, s.wall);
   }
 
-  loadIndex(i, reason = 'change', { autoplay = true } = {}) {
+  loadIndex(i, reason = 'change', { autoplay = true, fromHistory = false } = {}) {
     if (i < 0 || i >= this.queue.length) return;
     this.finalize(reason);
+    // Leaving a song for a different one puts it on the history stack. Going back through the stack does not.
+    if (this.current && !fromHistory && this.current.id !== this.queue[i]) this.history = pushHistory(this.history, this.current.id);
     if (this.fetchCtl) this.fetchCtl.abort(); // cancel any in-flight stream fetch
     const ctl = new AbortController(); this.fetchCtl = ctl;
     const id = this.queue[i];
@@ -282,9 +287,19 @@ export class PlayerEngine extends EventTarget {
     const ni = this.index + 1 < this.queue.length ? this.index + 1 : (this.queue.length ? 0 : -1);
     if (ni >= 0) this.loadIndex(ni, 'skip');
   }
+  // Previous: restart the song when it is more than ~3 s in, else return to the song that really played before.
   prev() {
-    if (this.audio.currentTime > 3 || this.index <= 0 && this.repeat !== 'all') { this.seek(0); return; }
-    this.loadIndex(this.index > 0 ? this.index - 1 : this.queue.length - 1, 'skip');
+    if (!this.current || this.index < 0) { this.seek(0); return; }
+    this.history = this.history.filter((id) => this.getTrack(id)); // a song that has left the library cannot be returned to
+    const a = prevAction({ history: this.history, queue: this.queue, index: this.index, currentTime: this.audio.currentTime, repeat: this.repeat, currentId: this.currentId });
+    if (a.type === 'restart') { this.seek(0); return; }
+    if (a.type === 'queue') { this.loadIndex(a.index, 'skip', { fromHistory: true }); return; }
+    this.history = a.history;
+    if (this.queue[this.index - 1] !== a.id) { // it is not the song just before this one in the queue (new list, shuffle, filter): put it there, so Next comes back to this song
+      this.queue.splice(this.index, 0, a.id);
+      const bi = this.baseQueue.indexOf(this.current.id); this.baseQueue.splice(bi < 0 ? this.baseQueue.length : bi, 0, a.id);
+      this.loadIndex(this.index, 'skip', { fromHistory: true });
+    } else this.loadIndex(this.index - 1, 'skip', { fromHistory: true });
   }
   seek(sec) {
     const d = this.duration;

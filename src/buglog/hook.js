@@ -1,36 +1,85 @@
-// "Sender with a hook to MusicMan" — same route as the Shamash buglog:
+// "Send": the sender that hands tickets to the fixer, same route as the Shamash buglog:
 //   POST <routine webhook URL>   Authorization: Bearer <routine key>   JSON body { source, count, ids, ... }
-// Shamash keeps the URL + key server-side (it has a backend). This app has none and its code is public, so the
-// URL + key are runtime config pasted once, then synced in the owner's private Drive bug-log.json so every
-// signed-in device has it (never in the repo, never in the setup link).
+// Shamash keeps the URL + key server-side (it has a backend). This app has none and its code is public, so every URL + key
+// is runtime config, pasted once and then synced in the owner's private Drive bug-log.json so every signed-in device has
+// it (never in the repo, never in the setup link). Several bot credentials can be saved. Exactly ONE is live, and Send
+// uses that one. Muse has no webhook: when Muse is live, Send also opens an email draft to the saved Muse address.
 import { REPO, APP_NAME } from './handoff.js';
 import { statusId } from './model.js';
 
 export const HOOK_KEY = 'dmp:buglogHook';
-// The hook record carries updatedAtMs so it can sync through Drive bug-log.json: saved once on any device,
-// it follows the owner's Drive sign-in to every device. Removing writes a tombstone (empty url/key, newer
-// updatedAtMs) so the removal wins the merge too. The key is never logged.
+export const DEFAULT_HOOK_NAME = 'CodeGeek';
+
+const clean = (s) => String(s == null ? '' : s).trim();
+export const validEmail = (s) => /^[^\s@<>,;:"()]+@[^\s@<>,;:"()]+\.[^\s@<>,;:"()]+$/.test(clean(s));
+
+// The record carries updatedAtMs so it can sync through Drive bug-log.json: saved once on any device, it follows the
+// owner's Drive sign-in to every device. Removing every credential writes a tombstone (no hooks, newer updatedAtMs) so
+// the removal wins the merge too. A record from an older copy of the app ({url, key, updatedAtMs}) reads as one
+// credential. The live credential's url and key are also mirrored at the top level, which keeps an older copy working.
+// Keys are never logged.
 export function normalizeHookRecord(h) {
   if (!h || typeof h !== 'object') return null;
-  return { url: String(h.url || '').trim(), key: String(h.key || '').trim(), updatedAtMs: Number(h.updatedAtMs) || 0 };
+  const updatedAtMs = Number(h.updatedAtMs) || 0;
+  let hooks = [];
+  if (Array.isArray(h.hooks)) {
+    const seen = new Set();
+    h.hooks.forEach((x, i) => {
+      if (!x || typeof x !== 'object') return;
+      const url = clean(x.url), key = clean(x.key); if (!url && !key) return;
+      let id = clean(x.id) || 'h' + (i + 1); while (seen.has(id)) id += 'x'; seen.add(id);
+      hooks.push({ id, name: clean(x.name) || DEFAULT_HOOK_NAME, url, key });
+    });
+  } else if (clean(h.url) || clean(h.key)) hooks = [{ id: 'h1', name: DEFAULT_HOOK_NAME, url: clean(h.url), key: clean(h.key) }];
+  const wanted = clean(h.liveId);
+  const liveId = hooks.some((x) => x.id === wanted) ? wanted : (hooks[0] ? hooks[0].id : '');
+  const m = h.muse && typeof h.muse === 'object' ? h.muse : {};
+  const rec = { v: 2, hooks, liveId, muse: { live: m.live === true, email: clean(m.email) }, updatedAtMs };
+  const live = liveHookOf(rec);
+  rec.url = live ? live.url : ''; rec.key = live ? live.key : '';
+  return rec;
+}
+/** The live credential, only when it is complete. */
+export function liveHookOf(rec) {
+  if (!rec || !Array.isArray(rec.hooks)) return null;
+  const h = rec.hooks.find((x) => x.id === rec.liveId) || null;
+  return h && h.url && h.key ? h : null;
 }
 export function getHookRecord(storage = globalThis.localStorage) {
   try { return normalizeHookRecord(JSON.parse(storage.getItem(HOOK_KEY) || 'null')); } catch { return null; }
 }
+/** The live credential as { url, key }, or null. */
 export function getHook(storage = globalThis.localStorage) {
-  const h = getHookRecord(storage);
-  return h && h.url && h.key ? { url: h.url, key: h.key } : null;
+  const h = liveHookOf(getHookRecord(storage));
+  return h ? { url: h.url, key: h.key } : null;
 }
 export function applyHookRecord(record, storage = globalThis.localStorage) {
   const h = normalizeHookRecord(record);
   if (!h) return null;
   try { storage.setItem(HOOK_KEY, JSON.stringify(h)); } catch {}
-  return h.url && h.key ? { url: h.url, key: h.key } : null;
+  const live = liveHookOf(h);
+  return live ? { url: live.url, key: live.key } : null;
 }
+/** Saves the whole record ({ hooks, liveId, muse }) with a fresh stamp. */
+export function saveHookRecord(rec, storage = globalThis.localStorage, now = Date.now()) {
+  const n = normalizeHookRecord({ ...(rec || {}), updatedAtMs: now });
+  try { storage.setItem(HOOK_KEY, JSON.stringify(n)); } catch {}
+  return n;
+}
+/** One credential in, one credential live (it replaces the live one). {} removes every credential, Muse settings stay. */
 export function saveHook({ url = '', key = '' } = {}, storage = globalThis.localStorage, now = Date.now()) {
-  const record = { url: String(url).trim(), key: String(key).trim(), updatedAtMs: now };
-  try { storage.setItem(HOOK_KEY, JSON.stringify(record)); } catch {}
-  return record.url && record.key ? { url: record.url, key: record.key } : null;
+  const cur = getHookRecord(storage) || { hooks: [], liveId: '', muse: { live: false, email: '' } };
+  const u = clean(url), k = clean(key);
+  if (!u && !k) { saveHookRecord({ hooks: [], liveId: '', muse: cur.muse }, storage, now); return null; }
+  const live = cur.hooks.find((x) => x.id === cur.liveId);
+  const hooks = live ? cur.hooks.map((x) => (x === live ? { ...x, url: u, key: k } : x)) : [{ id: 'h1', name: DEFAULT_HOOK_NAME, url: u, key: k }];
+  saveHookRecord({ hooks, liveId: live ? live.id : hooks[0].id, muse: cur.muse }, storage, now);
+  return u && k ? { url: u, key: k } : null;
+}
+export function newHookId(hooks = []) {
+  const used = new Set(hooks.map((x) => x.id)); let i = hooks.length + 1;
+  while (used.has('h' + i)) i++;
+  return 'h' + i;
 }
 /** Newest record wins, tombstones included. Either side may be missing. */
 export function mergeHook(a, b) {
@@ -47,7 +96,7 @@ export function pickOpen(bugs, ids) {
   return ids ? list.filter((b) => ids.includes(b.id)) : list.filter((b) => statusId(b) === 'unresolved');
 }
 
-/** Tagged so MusicMan knows it is the my-music app, not Shamash. */
+/** Tagged so the fixer knows it is the my-music app, not Shamash. */
 export function buildPayload(bugs, { ids = null, appVersion = '', logFileId = '' } = {}) {
   const picked = pickOpen(bugs, ids);
   return {
@@ -59,15 +108,15 @@ export function buildPayload(bugs, { ids = null, appVersion = '', logFileId = ''
 }
 
 const REASON_WORDS = {
-  not_configured: 'the MusicMan hook is not saved yet. Paste it once in the log ⋯ menu, MusicMan hook, and it follows your Drive sign-in to every device',
-  bad_key: 'the routine refused the hook key — paste it again in the MusicMan hook settings',
-  not_found: 'the hook address was not found — check it in the MusicMan hook settings',
+  not_configured: 'no bot credential is saved yet. Add one once in Send settings and it follows your Drive sign-in to every device',
+  bad_key: 'the routine refused the hook key — paste it again in Send settings',
+  not_found: 'the hook address was not found — check it in Send settings',
   paused: 'the routine is paused',
-  rate_limited: 'MusicMan is busy right now',
-  timeout: 'MusicMan did not answer in time',
-  unreachable: 'MusicMan could not be reached (offline, or the hook blocks browsers)',
+  rate_limited: 'the fixer is busy right now',
+  timeout: 'the fixer did not answer in time',
+  unreachable: 'the fixer could not be reached (offline, or the hook blocks browsers)',
   offline: 'this device is offline',
-  failed: 'MusicMan turned it down',
+  failed: 'the fixer turned it down',
 };
 export const reasonWords = (reason, status) => { const w = REASON_WORDS[reason] || REASON_WORDS.failed; return reason === 'failed' && status ? w + ' (HTTP ' + status + ')' : w; };
 
@@ -82,7 +131,7 @@ export function classify(status) {
 
 /** One try, no retry — a retried webhook is a second run. Never logs the URL or key.
  *  Resolves { ok, status, unconfirmed? }: unconfirmed = the browser could not read the reply (see the catch below). */
-export async function sendToMusicMan(payload, { hook = getHook(), fetchImpl = globalThis.fetch, timeoutMs = 15000, online = () => globalThis.navigator ? navigator.onLine !== false : true } = {}) {
+export async function sendToHook(payload, { hook = getHook(), fetchImpl = globalThis.fetch, timeoutMs = 15000, online = () => globalThis.navigator ? navigator.onLine !== false : true } = {}) {
   if (!hook) return { ok: false, reason: 'not_configured' };
   if (!online()) return { ok: false, reason: 'offline' };
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), timeoutMs);

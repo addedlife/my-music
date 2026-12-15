@@ -3,7 +3,7 @@ import { mergeLogs, mergeBug, BugStore, makeBug, newId, toRemote, unionNotes } f
 import { appendNote, threadNotes, awaitingCoder, noteAuthor } from '../../src/buglog/notes.js';
 import { matchesFilter, truncate, displayText, formatRel, sequenceNumbers, TRUNCATE_AT } from '../../src/buglog/model.js';
 import { copyForTeam, runBrief, contextLine, ticketText } from '../../src/buglog/handoff.js';
-import { buildPayload, sendToMusicMan, getHook, saveHook, getHookRecord, applyHookRecord, mergeHook, classify, reasonWords, maskKey, validHookUrl } from '../../src/buglog/hook.js';
+import { buildPayload, sendToHook, getHook, saveHook, getHookRecord, applyHookRecord, mergeHook, classify, reasonWords, maskKey, validHookUrl, normalizeHookRecord } from '../../src/buglog/hook.js';
 import { platformOf } from '../../src/buglog/context.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
@@ -126,7 +126,7 @@ describe('model / notes / hand-off', () => {
   it('platform string', () => { expect(platformOf('Mozilla/5.0 (iPad; CPU OS 17_0) AppleWebKit Safari/604.1')).toBe('iPad · Safari'); });
 });
 
-describe('MusicMan hook (runtime config, tagged for my-music)', () => {
+describe('Send hook (runtime config, tagged for my-music)', () => {
   const bugs = [mk({ id: 'a'.repeat(20), text: 'one' }), mk({ id: 'b'.repeat(20), text: 'two', status: 'resolved' })];
   it('payload is tagged my-music, lists open ids, carries no secrets', () => {
     const p = buildPayload(bugs, { appVersion: '2.1.0', logFileId: 'LOGID' });
@@ -144,25 +144,25 @@ describe('MusicMan hook (runtime config, tagged for my-music)', () => {
   });
   it('POSTs with a bearer key, one try, and classifies answers in plain words', async () => {
     let seen; const hook = { url: 'https://hook.example/x', key: 'K123' };
-    const ok = await sendToMusicMan({ a: 1 }, { hook, online: () => true, fetchImpl: async (u, o) => { seen = { u, o }; return { status: 200 }; } });
+    const ok = await sendToHook({ a: 1 }, { hook, online: () => true, fetchImpl: async (u, o) => { seen = { u, o }; return { status: 200 }; } });
     expect(ok.ok).toBe(true); expect(seen.u).toBe(hook.url); expect(seen.o.method).toBe('POST'); expect(seen.o.headers.Authorization).toBe('Bearer K123'); expect(JSON.parse(seen.o.body)).toEqual({ a: 1 });
-    expect((await sendToMusicMan({}, { hook, online: () => true, fetchImpl: async () => ({ status: 401 }) })).reason).toBe('bad_key');
-    expect((await sendToMusicMan({}, { hook, online: () => true, fetchImpl: async () => ({ status: 429 }) })).reason).toBe('rate_limited');
-    expect((await sendToMusicMan({}, { hook, online: () => false, fetchImpl: async () => ({ status: 200 }) })).reason).toBe('offline');
-    expect((await sendToMusicMan({}, { hook: null })).reason).toBe('not_configured');
+    expect((await sendToHook({}, { hook, online: () => true, fetchImpl: async () => ({ status: 401 }) })).reason).toBe('bad_key');
+    expect((await sendToHook({}, { hook, online: () => true, fetchImpl: async () => ({ status: 429 }) })).reason).toBe('rate_limited');
+    expect((await sendToHook({}, { hook, online: () => false, fetchImpl: async () => ({ status: 200 }) })).reason).toBe('offline');
+    expect((await sendToHook({}, { hook: null })).reason).toBe('not_configured');
     expect(classify(500)).toEqual({ ok: false, reason: 'failed' }); expect(reasonWords('failed', 500)).toContain('HTTP 500');
   });
   // The webhook's POST reply has no Access-Control-Allow-Origin: delivered, but unreadable by the page (fetch throws a TypeError)
   it('a TypeError while online means "sent, unconfirmed" (no failure, no retry); offline or timeout stay real failures', async () => {
     const hook = { url: 'https://hook.example/x', key: 'K123' }; let calls = 0;
     const blocked = async () => { calls++; throw new TypeError('Failed to fetch'); };
-    const r = await sendToMusicMan({ a: 1 }, { hook, online: () => true, fetchImpl: blocked });
+    const r = await sendToHook({ a: 1 }, { hook, online: () => true, fetchImpl: blocked });
     expect(r).toEqual({ ok: true, status: 0, unconfirmed: true }); expect(calls).toBe(1);   // one POST only, never retried
     const wentOffline = (() => { let n = 0; return () => n++ === 0; })();                     // online when it started, offline when it failed
-    expect(await sendToMusicMan({}, { hook, online: wentOffline, fetchImpl: blocked })).toMatchObject({ ok: false, reason: 'offline' });
+    expect(await sendToHook({}, { hook, online: wentOffline, fetchImpl: blocked })).toMatchObject({ ok: false, reason: 'offline' });
     const aborted = async () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; };
-    expect(await sendToMusicMan({}, { hook, online: () => true, fetchImpl: aborted })).toMatchObject({ ok: false, reason: 'timeout' });
-    expect(await sendToMusicMan({}, { hook, online: () => false, fetchImpl: blocked })).toMatchObject({ ok: false, reason: 'offline' }); expect(calls).toBe(2);
+    expect(await sendToHook({}, { hook, online: () => true, fetchImpl: aborted })).toMatchObject({ ok: false, reason: 'timeout' });
+    expect(await sendToHook({}, { hook, online: () => false, fetchImpl: blocked })).toMatchObject({ ok: false, reason: 'offline' }); expect(calls).toBe(2);
   });
 });
 
@@ -170,25 +170,25 @@ describe('hook follows Drive sign-in (bug-log.json sync)', () => {
   it('mergeHook: newest wins, tombstone removal wins, missing side loses', () => {
     const old = { url: 'https://hook.example/x', key: 'K1', updatedAtMs: 100 };
     const tomb = { url: '', key: '', updatedAtMs: 200 };
-    expect(mergeHook(old, tomb)).toEqual(tomb);
-    expect(mergeHook(tomb, old)).toEqual(tomb);
-    expect(mergeHook(null, old)).toEqual(old);
-    expect(mergeHook(old, null)).toEqual(old);
+    expect(mergeHook(old, tomb)).toEqual(normalizeHookRecord(tomb));
+    expect(mergeHook(tomb, old)).toEqual(normalizeHookRecord(tomb));
+    expect(mergeHook(null, old)).toEqual(normalizeHookRecord(old));
+    expect(mergeHook(old, null)).toEqual(normalizeHookRecord(old));
     expect(mergeHook(null, null)).toBeNull();
   });
   it('saveHook stamps updatedAtMs and removal leaves a tombstone, not a blank', () => {
     const st = mem();
     saveHook({ url: 'https://hook.example/x', key: 'K1' }, st, 100);
-    expect(getHookRecord(st)).toEqual({ url: 'https://hook.example/x', key: 'K1', updatedAtMs: 100 });
+    expect(getHookRecord(st)).toMatchObject({ url: 'https://hook.example/x', key: 'K1', updatedAtMs: 100, hooks: [{ url: 'https://hook.example/x', key: 'K1' }] });
     saveHook({}, st, 200);
     expect(getHook(st)).toBeNull();
-    expect(getHookRecord(st)).toEqual({ url: '', key: '', updatedAtMs: 200 });
+    expect(getHookRecord(st)).toMatchObject({ url: '', key: '', updatedAtMs: 200, hooks: [] });
   });
   it('mergeLogs and toRemote carry the hook; a fresh device restores it', () => {
     const hook = { url: 'https://hook.example/x', key: 'K1', updatedAtMs: 100 };
     const merged = mergeLogs({ bugs: [], deleted: {} }, { bugs: [], deleted: {}, hook });
-    expect(merged.hook).toEqual(hook);
-    expect(toRemote(merged).hook).toEqual(hook);
+    expect(merged.hook).toEqual(normalizeHookRecord(hook));
+    expect(toRemote(merged).hook).toEqual(normalizeHookRecord(hook));
     expect(toRemote({ bugs: [], deleted: {} }).hook).toBeUndefined();
     const fresh = mem();
     expect(applyHookRecord(merged.hook, fresh)).toEqual({ url: hook.url, key: hook.key });

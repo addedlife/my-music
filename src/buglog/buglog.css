@@ -86,10 +86,34 @@
 .bl-acts{display:flex;flex-wrap:wrap;gap:2px}
 .bl-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;padding-bottom:calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg2)}
 .bl-sync{flex:1;min-width:0;line-height:1.25}
-.bl-split{display:inline-flex}
-.bl-split .btn:first-child{border-radius:999px 0 0 999px}
-.bl-split .bl-caret{border-radius:0 999px 999px 0;padding:0 10px;border-left:1px solid rgba(255,255,255,.35)}
+.bl-foot{flex-wrap:wrap}
+.bl-sync{flex:1 1 100%}
+.bl-foot-btns{display:flex;gap:8px;width:100%;min-width:0}
+.bl-foot-btns .btn{flex:1 1 auto;min-width:0;padding:0 12px;white-space:nowrap;justify-content:center}
+.bl-foot-btns .btn.primary{flex:0 0 auto}
 [data-bl=send][data-nohook]{filter:saturate(.75)}
-@media (max-width:420px){.bl-foot .btn.tonal{padding:0 10px}.bl-sync{display:none}.bl-foot{justify-content:space-between}}
+@media (max-width:480px){.bl-foot .btn.tonal{padding:0 8px;gap:4px;font-size:13px}.bl-sync{display:none}.bl-foot-btns{gap:6px}.bl-foot-btns .btn.primary{padding:0 14px}}
 @media (pointer:coarse){.bl-fab{width:44px;height:44px}.bl-status{height:30px}}
 body.bl-open .toast{z-index:70}
+
+/* Send settings: several saved bot credentials, one live */
+.hk-list{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.hk-row{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-radius:14px;min-width:0}
+.hk-row:has([type=radio]:checked){border-color:var(--acc)}
+.hk-top{display:flex;align-items:center;gap:8px;min-width:0}
+.hk-live{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;flex:none}
+.hk-live input,.hk-check input{width:18px;height:18px;accent-color:var(--acc)}
+.hk-name{flex:1;min-width:0}
+.hk-muse{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.hk-check{display:flex;align-items:center;gap:8px;font-size:14px}
+
+/* View all tickets: a full-screen history list, open and resolved */
+.bl-hist{position:fixed;inset:0;z-index:36;display:flex;flex-direction:column;background:var(--bg2);color:var(--txt);padding-left:var(--bl-left)}
+.bl-hist[hidden]{display:none}
+.bl-hist>*{width:100%;max-width:820px;margin-left:auto;margin-right:auto;box-sizing:border-box}
+.bl-hist .bl-head{padding-top:calc(14px + env(safe-area-inset-top))}
+.bl-hist-tools{display:flex;flex-direction:column;gap:8px;padding:0 16px 8px}
+.bl-hist-tools .field{width:100%}
+.bl-hist-list{flex:1;min-height:0;overflow-y:auto;padding:4px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
+.bl-hist .bl-status{cursor:default}
+.bl-hist .bl-row-meta{overflow-wrap:anywhere}

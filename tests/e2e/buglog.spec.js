@@ -104,7 +104,7 @@ test('status menu, resolve needs a work note + verification, reply reopens, filt
   await expect(page.getByTestId('buglog-count')).toHaveText('1 open · 2 total'.replace('1 open', '1 open'));
 });
 
-test('copy list carries ids, repo and context; Download/Copy brief; delete', async ({ page }) => {
+test('Copy live tickets carries ids, repo and context; delete', async ({ page }) => {
   await boot(page);
   await open(page);
   await add(page, 'First problem');
@@ -112,10 +112,7 @@ test('copy list carries ids, repo and context; Download/Copy brief; delete', asy
   const t = await clip(page);
   const id = await page.evaluate(() => window.__dmp.buglog.store.bugs[0].id);
   expect(t).toContain('[' + id + ']'); expect(t).toContain('repo: addedlife/my-music'); expect(t).toContain('First problem'); expect(t).toContain('context:');
-  await page.getByTestId('buglog-more').click();
-  await page.getByText('Copy full run brief').click();
-  const brief = await clip(page);
-  expect(brief).toContain('PRIVATE MUSIC PLAYER'); expect(brief).toContain('id: ' + id);
+  await expect(page.getByTestId('buglog-more')).toHaveCount(0); // the download / export menu is gone
   await page.getByTestId('buglog-row').first().locator('[data-act=toggle]').click();
   await page.getByTestId('buglog-delete').click();
   await page.getByTestId('confirm-ok').click();
@@ -146,36 +143,38 @@ test('offline: entries queue locally, then merge into the Drive log when back on
   await expect(page.getByTestId('buglog-row')).toHaveCount(1);
 });
 
-test('send to MusicMan: hook is runtime config, tagged my-music, falls back to a copied brief', async ({ page }) => {
+test('Send: hook is runtime config, tagged my-music, falls back to a copied brief', async ({ page }) => {
   await boot(page, { play: false });
   const calls = [];
   let status = 200;
-  await page.route('https://musicman-hook.test/**', async (route) => {
+  await page.route('https://send-hook.test/**', async (route) => {
     const req = route.request();
-    calls.push({ method: req.method(), auth: req.headers()['authorization'], body: req.postDataJSON() });
+    calls.push({ method: req.method(), auth: req.headers()['authorization'], body: req.method() === 'POST' ? req.postDataJSON() : null });
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST' } });
     return route.fulfill({ status, headers: { 'access-control-allow-origin': '*' }, body: '{}' });
   });
   await open(page);
-  await add(page, 'Needs a fix from MusicMan');
-  // no hook yet: the brief is copied instead
+  await expect(page.getByTestId('buglog-send')).toHaveText('Send'); // just "Send", no product name
+  await add(page, 'Needs a fix from the bot');
+  // nothing saved yet: the brief is copied instead
   await page.getByTestId('buglog-send').click();
-  await expect(page.locator('.bl-banner')).toContainText('The MusicMan hook is not set up on this device');
-  await expect(page.locator('.bl-banner')).toContainText('paste them again here');
-  expect(await clip(page)).toContain('Needs a fix from MusicMan');
-  // set the hook
-  await page.getByTestId('buglog-more').click(); await page.getByTestId('buglog-hook').click();
+  await expect(page.locator('.bl-banner')).toContainText('Send has nowhere to go yet');
+  await expect(page.locator('.bl-banner')).toContainText('Send settings');
+  expect(await clip(page)).toContain('Needs a fix from the bot');
+  // set the hook: http is refused and the modal stays open so nothing typed is lost
+  await page.getByTestId('buglog-send-settings').click();
   await page.getByTestId('hook-url').fill('http://insecure.test/x'); await page.getByTestId('hook-key').fill('super-secret-key-9999'); await page.getByTestId('hook-save').click();
-  await expect(page.getByTestId('toast').last()).toContainText('https://'); // http is refused
-  await page.getByTestId('hook-modal').waitFor({ state: 'detached' }).catch(() => {});
-  await page.getByTestId('buglog-more').click(); await page.getByTestId('buglog-hook').click();
-  await page.getByTestId('hook-url').fill('https://musicman-hook.test/run'); await page.getByTestId('hook-key').fill('super-secret-key-9999'); await page.getByTestId('hook-save').click();
+  await expect(page.getByTestId('toast').last()).toContainText('https://');
+  await expect(page.getByTestId('hook-modal')).toBeVisible();
+  await expect(page.getByTestId('hook-key')).toHaveValue('super-secret-key-9999');
+  await page.getByTestId('hook-url').fill('https://send-hook.test/run'); await page.getByTestId('hook-save').click();
+  await expect(page.getByTestId('hook-modal')).toHaveCount(0);
   await page.getByTestId('buglog-send').click();
-  await expect(page.locator('.bl-banner')).toContainText('MusicMan started on 1 ticket');
+  await expect(page.locator('.bl-banner')).toContainText('CodeGeek started on 1 ticket');
   const post = calls.find((c) => c.method === 'POST');
   expect(post.auth).toBe('Bearer super-secret-key-9999');
   expect(post.body).toMatchObject({ source: 'my-music', repo: 'addedlife/my-music', count: 1, event: 'buglog.run' });
-  expect(post.body.tickets[0].text).toBe('Needs a fix from MusicMan');
+  expect(post.body.tickets[0].text).toBe('Needs a fix from the bot');
   expect(JSON.stringify(post.body)).not.toContain('super-secret');
   await expect(page.getByTestId('buglog-row').first().locator('.bl-sent').first()).toBeVisible();
   // send-now from the composer, then the box clears itself
@@ -193,10 +192,10 @@ test('send to MusicMan: hook is runtime config, tagged my-music, falls back to a
   expect(await page.locator('body').innerText()).not.toContain('super-secret');
 });
 
-test('send to MusicMan: reply the browser cannot read (no CORS header on the POST) counts as sent, with no retry', async ({ page }) => {
+test('Send: reply the browser cannot read (no CORS header on the POST) counts as sent, with no retry', async ({ page }) => {
   await boot(page, { play: false });
   const posts = [];
-  await page.route('https://musicman-hook.test/**', async (route) => {
+  await page.route('https://send-hook.test/**', async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST' } });
     posts.push(req.postDataJSON());
@@ -204,13 +203,13 @@ test('send to MusicMan: reply the browser cannot read (no CORS header on the POS
   });
   await open(page);
   await add(page, 'Delivered but unreadable');
-  await page.getByTestId('buglog-more').click(); await page.getByTestId('buglog-hook').click();
-  await page.getByTestId('hook-url').fill('https://musicman-hook.test/run'); await page.getByTestId('hook-key').fill('k-9999'); await page.getByTestId('hook-save').click();
+  await page.getByTestId('buglog-send-settings').click();
+  await page.getByTestId('hook-url').fill('https://send-hook.test/run'); await page.getByTestId('hook-key').fill('k-9999'); await page.getByTestId('hook-save').click();
   await page.getByTestId('buglog-send').click();
-  await expect(page.locator('.bl-banner')).toContainText('Sent to MusicMan on 1 ticket');
+  await expect(page.locator('.bl-banner')).toContainText('Sent to CodeGeek on 1 ticket');
   await expect(page.locator('.bl-banner')).not.toContainText('did not start');
   await expect(page.getByTestId('buglog-row').first().locator('.bl-sent').first()).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));   // the old code queued a retry here: a second run
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));   // a retry here would be a second run
   await page.waitForTimeout(600);
   expect(posts.length).toBe(1);
   errors = errors.filter((e) => !/ERR_FAILED/.test(e)); // the aborted reply is this test's own doing
