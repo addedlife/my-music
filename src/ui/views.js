@@ -2,7 +2,7 @@ import { icon } from './icons.js';
 import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, modal, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
 import { VirtualList, trackRowHtml, bindRowActions, ROW_H } from './trackList.js';
 import { createIndexRail } from './indexRail.js';
-import { escapeHtml, formatLongDuration, formatDuration, shortModel } from '../utils/normalize.js';
+import { escapeHtml, formatLongDuration, formatDuration, shortModel, SOURCE_FILTERS } from '../utils/normalize.js';
 import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, SMART_VIEWS, smartViewTracks, styleKeywords } from '../library/query.js';
 import { livePlaylists, getTrackStats } from '../state/crdt.js';
 import { listeningMetrics } from '../library/metrics.js';
@@ -67,7 +67,7 @@ export function libraryView(ctx, root) {
     if (ctx.store.hasInstrumental) p.push(['instrumental', 'Instrumental']);
     const f = ui.filters;
     const on = { all: !f.liked && !f.unplayed && !f.unrated && !f.offline && !f.minRating && !f.instrumental, liked: f.liked, unplayed: f.unplayed, unrated: f.unrated, offline: f.offline, rated: f.minRating >= 4, instrumental: f.instrumental };
-    const adv = (f.model ? 1 : 0) + (f.archive ? 1 : 0);
+    const adv = (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0);
     return '<div class="pills-q">' + p.map(([id, l]) => '<button class="pill' + (on[id] ? ' on' : '') + '" data-pill="' + id + '" data-testid="pill-' + id + '" aria-pressed="' + !!on[id] + '">' + l + '</button>').join('') + '</div>' +
       '<div class="pills-t"><button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
       '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + SORTS.find((s) => s.id === ui.sort).label + '</span></button></div>';
@@ -109,6 +109,7 @@ export function libraryView(ctx, root) {
     const f = ui.filters;
     const opt = (vals, cur, fmt = (x) => x) => '<option value="">All</option>' + vals.map((x) => '<option value="' + escapeHtml(x) + '"' + (x === cur ? ' selected' : '') + '>' + escapeHtml(fmt(x)) + '</option>').join('');
     const el = popover(anchor, '<div class="filters-pop"><h4>Filters</h4>' +
+      '<label>Source<select class="field" data-f="source" data-testid="filter-source">' + SOURCE_FILTERS.map((o) => '<option value="' + o.id + '"' + (o.id === (f.source || '') ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select></label>' +
       '<label>Model<select class="field" data-f="model" data-testid="filter-model">' + opt(ctx.store.models, f.model, shortModel) + '</select></label>' +
       '<label>Archive<select class="field" data-f="archive" data-testid="filter-archive">' + opt(ctx.store.archives, f.archive) + '</select></label>' +
       '<label>Minimum rating<select class="field" data-f="minRating" data-testid="filter-rating"><option value="0">Any</option>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === f.minRating ? ' selected' : '') + '>' + '★'.repeat(n) + (n < 5 ? ' & up' : '') + '</option>').join('') + '</select></label>' +
@@ -313,7 +314,7 @@ export function offlineView(ctx, root) {
         '<div class="row-btns"><button class="btn primary sm" data-o="dl-all" data-testid="dl-all">Download All</button><button class="btn tonal sm" data-o="dl-filtered" data-testid="dl-filtered">Download Library View (' + ctx.actions.currentFilteredIds().length + ')</button><button class="btn tonal sm" data-o="dl-top" data-testid="dl-top">Download Top Rated</button>' + (prog.running ? '<button class="btn ghost sm" data-o="dl-cancel" data-testid="dl-cancel">Cancel</button>' : '') + '<button class="btn danger-ghost sm" data-o="dl-clear" data-testid="dl-clear">Remove All Downloads</button></div>' +
         '<p class="muted small" data-testid="dl-filtered-note">Library View uses the search and filters set on the Library tab: <b>' + escapeHtml(ctx.actions.filterSummary()) + '</b></p></section>' +
       '<section class="panel"><h2 class="sec-h">Storage</h2><div class="meter" data-testid="storage-meter"><i style="width:' + pct.toFixed(1) + '%"></i></div><p class="muted small">' + fmtBytes(est.usage) + ' used of ' + fmtBytes(est.quota) + ' available to this app' + (persisted ? ' · protected from cleanup' : '') + '</p>' + (persisted ? '' : '<div class="row-btns"><button class="btn tonal sm" data-o="persist">Keep downloads safe</button></div>') + '</section>' +
-      '<section class="panel"><h2 class="sec-h">Auto-cache</h2><p class="muted small" data-testid="lru-info">The last ' + idb.LRU_MAX + ' songs you streamed stay cached for instant replay. Now: ' + lru.count + ' songs, ' + fmtBytes(lru.size) + '.</p><div class="row-btns"><button class="btn tonal sm" data-o="lru-clear" data-testid="lru-clear">Clear cache</button></div></section>' +
+      '<section class="panel"><h2 class="sec-h">Auto-cache</h2><p class="muted small" data-testid="lru-info">Up to ' + idb.LRU_MAX + ' songs you streamed (about ' + fmtBytes(idb.LRU_MAX_BYTES) + ') stay cached for instant replay, and the next songs in your queue are kept. Now: ' + lru.count + ' songs, ' + fmtBytes(lru.size) + '.</p><div class="row-btns"><button class="btn tonal sm" data-o="lru-clear" data-testid="lru-clear">Clear cache</button></div></section>' +
       '<section class="panel"><h2 class="sec-h">' + icon('sparkle', 18) + 'About</h2><p class="muted small" data-testid="about-version">MusicMan <b>v' + APP_VERSION + '</b>' + (releaseLabel() ? ' · Released ' + escapeHtml(releaseLabel()) : '') + '</p><div class="row-btns"><button class="btn tonal sm" data-o="whatsnew" data-testid="about-whatsnew">What\'s new</button><button class="btn tonal sm" data-o="checkupdate" data-testid="about-check">Check for updates</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">Backup</h2><p class="muted small">Export your ratings, play counts, notes and playlists as JSON, or import a backup (it merges, never overwrites).</p><div class="row-btns"><button class="btn tonal sm" data-o="export" data-testid="export-state">' + icon('download', 16) + 'Export State JSON</button><label class="btn tonal sm file-btn">' + icon('upload', 16) + 'Import State JSON<input type="file" accept="application/json,.json" data-testid="import-state" hidden></label></div></section>' +
       '</div></div>';

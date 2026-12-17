@@ -1,6 +1,6 @@
 import * as idb from '../storage/idb.js';
 import { mergePlayerState, sanitizeState, reconcileHistoryListen } from '../state/crdt.js';
-import { trackFromDriveFile, mergeExtraTracks, filterDeletedTracks } from '../drive/adapter.js';
+import { trackFromDriveFile, mergeExtraTracks, filterDeletedTracks, extraTracksDiffer } from '../drive/adapter.js';
 
 export class SyncManager extends EventTarget {
   constructor({ adapter, store }) {
@@ -9,6 +9,7 @@ export class SyncManager extends EventTarget {
     this.status = { state: 'idle', lastSyncAt: 0, message: '' };
     this.lastPulledModifiedTime = '';
     this.busy = null; this.pushTimer = null;
+    this.lastExtraStamp = null; // md5/modifiedTime of library-extra.json as last pulled
   }
   async init() {
     this.lastPulledModifiedTime = (await idb.metaGet('lastPulledModifiedTime')) || '';
@@ -79,7 +80,11 @@ export class SyncManager extends EventTarget {
     return this.busy;
   }
 
-  indexIds() { return new Set(this.store.tracks.filter((t) => !t.addedFromDrive).map((t) => t.fileId)); }
+  // Only songs that really are in library-index.json. (Using store.tracks minus addedFromDrive made
+  // library-extra.json songs without that flag count as index songs, so they vanished on every other sync.)
+  indexIds() { return new Set(((this.store.rawIndex && this.store.rawIndex.tracks) || []).map((t) => t && t.fileId).filter(Boolean)); }
+
+  extraStamp(meta) { return meta ? (meta.id || '') + '|' + (meta.md5Checksum || '') + '|' + (meta.modifiedTime || '') : ''; }
 
   // Pull songs other devices found with Sync New Files (library-extra.json) into this device,
   // along with deletion tombstones: a song deleted on any device leaves this library too.
@@ -92,9 +97,8 @@ export class SyncManager extends EventTarget {
     const remoteDeleted = data && Array.isArray(data.deleted) ? data.deleted : []; // older files have no deleted list
     const deletedBefore = this.store.deleted.length;
     if (remoteDeleted.length) this.store.setDeleted(remoteDeleted);
-    const merged = mergeExtraTracks(this.store.extraTracks, remote, this.indexIds(), this.store.deletedIds);
-    const changed = merged.length !== this.store.extraTracks.length
-      || merged.some((t, i) => t.fileId !== (this.store.extraTracks[i] || {}).fileId)
+    const merged = mergeExtraTracks(this.store.extraTracks, remote, this.indexIds(), this.store.deletedIds, { prefer: 'remote' });
+    const changed = extraTracksDiffer(merged, this.store.extraTracks)
       || this.store.deleted.length !== deletedBefore
       || this.store.tracks.some((t) => this.store.deletedIds.has(t.fileId));
     if (changed) {
@@ -102,12 +106,42 @@ export class SyncManager extends EventTarget {
       const index = (await idb.metaGet('index')) || this.store.rawIndex || { tracks: [] };
       this.store.setIndex(index, merged);
     }
+    this.lastExtraStamp = this.extraStamp(meta);
     return meta;
+  }
+  // Light check for the live refresh: reads only library-extra.json's md5/modifiedTime, and downloads
+  // the file only when it changed since the last pull.
+  async refreshExtraIfChanged() {
+    if (!this.adapter.getExtraMeta) return false;
+    const meta = await this.adapter.getExtraMeta();
+    if (!meta) return false;
+    if (this.lastExtraStamp && this.extraStamp(meta) === this.lastExtraStamp) return false;
+    const before = this.store.extraTracks;
+    await this.pullExtra();
+    return this.store.extraTracks !== before;
   }
   async pushExtra() {
     if (!this.adapter.writeExtra) return;
-    const meta = await this.pullExtra();
-    await this.adapter.writeExtra({ version: 1, updatedAt: new Date().toISOString(), tracks: filterDeletedTracks(this.store.extraTracks, this.store.deletedIds), deleted: this.store.deleted }, meta ? meta.id : null);
+    if (!this.adapter.getExtraMeta) return;
+    // Read the remote file fresh and merge it in, richer entry wins and this device wins ties,
+    // so a blank stub found by Sync New Files here never overwrites a fully described entry in Drive,
+    // and an edit made on this device is not replaced by the older remote copy.
+    const meta = await this.adapter.getExtraMeta();
+    let remote = [], remoteDeleted = [];
+    if (meta) {
+      const data = await this.adapter.readExtra(meta.id);
+      remote = data && Array.isArray(data.tracks) ? data.tracks : [];
+      remoteDeleted = data && Array.isArray(data.deleted) ? data.deleted : [];
+    }
+    if (remoteDeleted.length) this.store.setDeleted(remoteDeleted);
+    const merged = mergeExtraTracks(this.store.extraTracks, remote, this.indexIds(), this.store.deletedIds, { prefer: 'local' });
+    if (extraTracksDiffer(merged, this.store.extraTracks) || this.store.deleted.length) {
+      await Promise.all([idb.metaSet('extraTracks', merged), idb.metaSet('deletedIds', this.store.deleted)]);
+      const index = (await idb.metaGet('index')) || this.store.rawIndex || { tracks: [] };
+      this.store.setIndex(index, merged);
+    }
+    await this.adapter.writeExtra({ version: 1, updatedAt: new Date().toISOString(), tracks: filterDeletedTracks(merged, this.store.deletedIds), deleted: this.store.deleted }, meta ? meta.id : null);
+    this.lastExtraStamp = null; // our own write changed the file: re-stamp on the next check
   }
 
   // Delete a song for real: trash the Drive file, then make the deletion stick everywhere.

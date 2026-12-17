@@ -24,23 +24,34 @@ export class PlayerEngine extends EventTarget {
     this.current = null; this.currentUrl = null; this.prefetched = null; this.prefetching = null; this.fetchCtl = null;
     this.loading = false; this.lastError = '';
     this.unlockUrl = null;
+    this.prefetchTimer = null; this.aheadCtl = null; this.prefetchDelayMs = 6000;
     this.bind();
     this.setupMediaSession();
   }
 
   bind() {
     const a = this.audio;
+    // iOS Safari only counts a real user activation (touchend / pointerup / click), not pointerdown,
+    // and one early attempt can fail. So keep listening on those events until the silent play resolves.
+    const unlockEvents = ['touchend', 'pointerup', 'click', 'keydown'];
+    let unlocking = false;
+    const removeUnlock = () => { for (const ev of unlockEvents) document.removeEventListener(ev, unlock, { capture: true }); };
     const unlock = () => {
-      if (a.src) return;
+      if (unlocking) return;
+      if (a.src && a.src !== this.unlockUrl) { removeUnlock(); return; } // a real song already played: unlocked
       try {
-        this.unlockUrl = URL.createObjectURL(makeToneWav({ seconds: 0.05, volume: 0 }));
-        a.src = this.unlockUrl;
+        if (!this.unlockUrl) this.unlockUrl = URL.createObjectURL(makeToneWav({ seconds: 0.05, volume: 0 }));
+        if (a.src !== this.unlockUrl) a.src = this.unlockUrl;
+        unlocking = true;
         const p = a.play();
-        if (p) p.then(() => { if (a.src === this.unlockUrl) a.pause(); }).catch(() => {});
-      } catch {}
+        if (!p) { unlocking = false; return; }
+        p.then(() => {
+          removeUnlock();
+          if (a.src === this.unlockUrl) a.pause();
+        }).catch(() => {}).finally(() => { unlocking = false; });
+      } catch { unlocking = false; }
     };
-    document.addEventListener('pointerdown', unlock, { once: true, capture: true });
-    document.addEventListener('keydown', unlock, { once: true, capture: true });
+    for (const ev of unlockEvents) document.addEventListener(ev, unlock, { capture: true, passive: true });
     a.addEventListener('timeupdate', () => this.onTime());
     a.addEventListener('seeked', () => { if (this.current) this.current.lastTime = a.currentTime; this.updatePosition(); this.emitTime(); });
     a.addEventListener('loadedmetadata', () => {
@@ -184,6 +195,7 @@ export class PlayerEngine extends EventTarget {
     const ctl = new AbortController(); this.fetchCtl = ctl;
     const id = this.queue[i];
     this.index = i;
+    this.prefetchSoon = reason === 'skip' || reason === 'change'; // after a skip or queue jump, line up the next song at once
     const track = this.getTrack(id);
     this.current = { id, session: new PlaySession(id, track ? track.durationSec : 0), lastTime: 0 };
     this.lastError = '';
@@ -215,15 +227,35 @@ export class PlayerEngine extends EventTarget {
     if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
     if (autoplay) { const p = this.audio.play(); if (p) p.catch((e) => { if (e && e.name !== 'AbortError') { this.lastError = 'Tap play to start'; this.emitChange(); } }); }
     this.emitChange();
-    this.maybePrefetchFromCache();
+    const soon = this.prefetchSoon; this.prefetchSoon = false;
+    this.schedulePrefetch({ soon });
   }
+
+  // The next songs in play order (wraps around when repeat is all).
+  upcomingIds(n = 2) {
+    const out = [];
+    if (!this.queue.length || this.repeat === 'one') return out;
+    let i = this.index;
+    for (let k = 0; k < n; k++) {
+      if (i + 1 < this.queue.length) i = i + 1;
+      else if (this.repeat === 'all') i = 0;
+      else break;
+      const id = this.queue[i];
+      if (this.current && id === this.current.id) break;
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+  upcomingForCache() { return [this.current && this.current.id, ...this.upcomingIds(2)].filter(Boolean); }
 
   invalidatePrefetch() {
     const ni = this.nextIndex();
     const want = ni >= 0 ? this.queue[ni] : null;
     if (this.prefetched && this.prefetched.id !== want) { URL.revokeObjectURL(this.prefetched.url); this.prefetched = null; }
     if (this.prefetching && this.prefetching.id !== want) { this.prefetching.ctl.abort(); this.prefetching = null; }
-    this.maybePrefetchFromCache();
+    if (this.aheadCtl) { this.aheadCtl.abort(); this.aheadCtl = null; }
+    this.protect && this.protect(this.upcomingForCache());
+    this.schedulePrefetch({ soon: true }); // queue changed: get the new next song ready right away
   }
 
   async maybePrefetchFromCache() {
@@ -233,18 +265,46 @@ export class PlayerEngine extends EventTarget {
     try { if (this.isCached && (await this.isCached(id))) this.prefetch(); } catch {}
   }
 
+  // Start early: a cached next song gets its Blob URL at once, otherwise prefetch begins a few
+  // seconds into playback (not at 70%), so skipping ahead or a slow connection never leaves a gap.
+  schedulePrefetch({ soon = false } = {}) {
+    clearTimeout(this.prefetchTimer);
+    this.protect && this.protect(this.upcomingForCache());
+    this.maybePrefetchFromCache();
+    this.prefetchTimer = setTimeout(() => this.prefetchAhead(), soon ? 0 : this.prefetchDelayMs);
+  }
+
+  // Next song first (Blob URL ready for the synchronous swap on ended), then the one after it (into the cache).
+  async prefetchAhead() {
+    const ids = this.upcomingIds(2);
+    if (!ids.length) return;
+    const ctl = new AbortController(); this.aheadCtl = ctl;
+    await this.prefetch();
+    if (ctl.signal.aborted) return;
+    if (this.prefetching) await new Promise((res) => { const t = setInterval(() => { if (!this.prefetching || ctl.signal.aborted) { clearInterval(t); res(); } }, 150); });
+    if (ctl.signal.aborted || ids.length < 2) return;
+    try {
+      if (this.isCached && (await this.isCached(ids[1]))) return;
+      await this.resolveBlob(this.getTrack(ids[1]) || { fileId: ids[1] }, ctl.signal); // stores it in the auto-cache
+    } catch {}
+  }
+
   prefetch() {
-    const ni = this.nextIndex(); if (ni < 0) return;
+    const ni = this.nextIndex(); if (ni < 0) return Promise.resolve();
     const id = this.queue[ni];
-    if (this.current && id === this.current.id) return;
-    if ((this.prefetched && this.prefetched.id === id) || (this.prefetching && this.prefetching.id === id)) return;
+    if (this.current && id === this.current.id) return Promise.resolve();
+    if (this.prefetched && this.prefetched.id === id) return Promise.resolve();
+    if (this.prefetching && this.prefetching.id === id) return this.prefetching.promise || Promise.resolve();
     const ctl = new AbortController();
-    this.prefetching = { id, ctl };
-    this.resolveBlob(this.getTrack(id) || { fileId: id }, ctl.signal).then((blob) => {
+    const promise = this.resolveBlob(this.getTrack(id) || { fileId: id }, ctl.signal).then((blob) => {
       if (ctl.signal.aborted) return;
+      const ni2 = this.nextIndex();
+      if (ni2 < 0 || this.queue[ni2] !== id) return; // the queue moved on while this was loading
       if (this.prefetched) URL.revokeObjectURL(this.prefetched.url);
       this.prefetched = { id, url: URL.createObjectURL(blob) };
     }).catch(() => {}).finally(() => { if (this.prefetching && this.prefetching.ctl === ctl) this.prefetching = null; });
+    this.prefetching = { id, ctl, promise };
+    return promise;
   }
 
   onTime() {
@@ -255,7 +315,8 @@ export class PlayerEngine extends EventTarget {
     this.current.lastTime = t;
     const s = this.current.session;
     if (s.shouldCountPlay()) { s.markCounted(); this.commitListen(); if (this.onPlay) s.eventId = this.onPlay(this.current.id, s.wall) || null; }
-    if (a.duration > 0 && t / a.duration >= 0.7 && this.repeat !== 'one') this.prefetch();
+    // Near the end, make sure the next song is ready even if the early prefetch failed.
+    if (a.duration > 0 && a.duration - t <= 20 && this.repeat !== 'one' && !this.prefetched) this.prefetch();
     this.emitTime();
   }
 

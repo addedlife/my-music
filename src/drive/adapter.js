@@ -44,15 +44,66 @@ export function filterDeletedTracks(tracks, deleted) {
   return (tracks || []).filter((t) => t && t.fileId && !ids.has(t.fileId));
 }
 
-// Merge the app-owned supplement into the local extra list: union by fileId,
-// dropping anything the main library-index.json already has, and anything deleted.
-export function mergeExtraTracks(local, remote, indexIds = new Set(), deletedIds = new Set()) {
-  const out = []; const seen = new Set();
-  for (const t of [...(local || []), ...(remote || [])]) {
-    if (!t || !t.fileId || seen.has(t.fileId) || indexIds.has(t.fileId) || deletedIds.has(t.fileId)) continue;
-    seen.add(t.fileId); out.push(t);
+// How much real metadata an extra entry carries. A Sync New Files stub (trackFromDriveFile) scores 0:
+// no lyrics, style, model, songId or duration. A Suno / SongGenerator entry with full metadata scores high.
+export function extraRichness(t) {
+  if (!t) return 0;
+  let n = 0;
+  if (t.lyrics) n += 2;
+  if (t.style) n += 1;
+  if (t.model) n += 1;
+  if (t.songId) n += 1;
+  if (Number(t.durationSec) > 0) n += 1;
+  return n;
+}
+
+// Fill blank fields of the kept entry from the other one, so nothing known is lost either way.
+function fillBlanks(keep, other) {
+  const out = { ...keep };
+  for (const [k, v] of Object.entries(other || {})) {
+    const cur = out[k];
+    const blank = cur === undefined || cur === null || cur === '' || (k === 'durationSec' && !Number(cur));
+    if (blank && v !== undefined && v !== null && v !== '') out[k] = v;
+  }
+  if (!out.durationText && Number(out.durationSec) > 0) {
+    const d = Math.round(Number(out.durationSec));
+    out.durationText = Math.floor(d / 60) + ':' + String(d % 60).padStart(2, '0');
   }
   return out;
+}
+
+// Merge the app-owned supplement into the local extra list: union by fileId,
+// dropping anything the main library-index.json already has, and anything deleted.
+// When both sides have the same song, the richer entry wins, so a blank filename stub
+// never hides a fully described Suno entry. On equal richness, prefer says which side
+// is newer: 'remote' when pulling (metadata edits in library-extra.json reach this device),
+// 'local' when pushing (this device's own edits are kept).
+export function mergeExtraTracks(local, remote, indexIds = new Set(), deletedIds = new Set(), { prefer = 'local' } = {}) {
+  const byId = new Map(); const order = [];
+  const add = (t, side) => {
+    if (!t || !t.fileId || indexIds.has(t.fileId) || deletedIds.has(t.fileId)) return;
+    const prev = byId.get(t.fileId);
+    if (!prev) { byId.set(t.fileId, { t, side }); order.push(t.fileId); return; }
+    if (prev.t === t) return;
+    const rp = extraRichness(prev.t), rt = extraRichness(t);
+    let keep, drop;
+    if (rt > rp) { keep = t; drop = prev.t; }
+    else if (rp > rt) { keep = prev.t; drop = t; }
+    else if (side === prefer) { keep = t; drop = prev.t; }
+    else { keep = prev.t; drop = t; }
+    byId.set(t.fileId, { t: fillBlanks(keep, drop), side: keep === t ? side : prev.side });
+  };
+  for (const t of local || []) add(t, 'local');
+  for (const t of remote || []) add(t, 'remote');
+  return order.map((id) => byId.get(id).t);
+}
+
+// True when two extra lists differ in any song or any field (not just additions and removals).
+export function extraTracksDiffer(a, b) {
+  a = a || []; b = b || [];
+  if (a.length !== b.length) return true;
+  const stable = (t) => JSON.stringify(Object.keys(t || {}).sort().map((k) => [k, t[k]]));
+  return a.some((t, i) => !b[i] || t.fileId !== b[i].fileId || stable(t) !== stable(b[i]));
 }
 
 export function trackFromDriveFile(file) {

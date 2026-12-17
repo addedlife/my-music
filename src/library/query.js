@@ -1,4 +1,4 @@
-import { stripNikud, queryTokens, matchesTokens } from '../utils/normalize.js';
+import { stripNikud, queryTokens, matchesTokens, trackSourceKind } from '../utils/normalize.js';
 import { getTrackStats } from '../state/crdt.js';
 
 export const SORTS = [
@@ -13,11 +13,11 @@ export const SORTS = [
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 export function defaultFilters() {
-  return { model: '', archive: '', minRating: 0, unrated: false, unplayed: false, liked: false, offline: false, instrumental: false };
+  return { model: '', archive: '', source: '', minRating: 0, unrated: false, unplayed: false, liked: false, offline: false, instrumental: false };
 }
 
 export function activeFilterCount(f) {
-  return (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unrated ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
+  return (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unrated ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
 }
 
 export function filterTracks(tracks, { query = '', filters = defaultFilters(), stateTracks = {}, offlineIds = new Set(), searchIndex = new Map() } = {}) {
@@ -26,6 +26,7 @@ export function filterTracks(tracks, { query = '', filters = defaultFilters(), s
   return tracks.filter((t) => {
     if (f.model && t.model !== f.model) return false;
     if (f.archive && t.archive !== f.archive) return false;
+    if (f.source && trackSourceKind(t) !== f.source) return false;
     if (f.instrumental && !t.instrumental) return false;
     if (f.offline && !offlineIds.has(t.fileId)) return false;
     if (f.minRating || f.unrated || f.unplayed || f.liked) {

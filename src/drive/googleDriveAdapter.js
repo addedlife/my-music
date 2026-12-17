@@ -16,6 +16,7 @@ const STATE_NAME = 'player-state.json';
 const INDEX_NAME = 'library-index.json';
 const EXTRA_NAME = 'library-extra.json'; // app-owned supplement to library-index.json
 const EXTRA_ID_KEY = 'dmp:extraFileId';
+const HINT_KEY = 'dmp:loginHint'; // the signed-in Google account, so reconnect skips the account chooser
 
 let gisPromise = null;
 export function loadGis() {
@@ -38,8 +39,13 @@ export class GoogleDriveAdapter extends EventTarget {
     this.clientId = clientId; this.folderId = folderId;
     this.token = null; this.tokenExpiry = 0; this.grantedScopes = '';
     this.mp3FolderId = null;
+    // The token lives in localStorage so closing or suspending the installed app (iOS PWA) does not
+    // wipe a token that is still valid. An older token left in sessionStorage is moved over once.
     try {
-      const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
+      let raw = localStorage.getItem(TOKEN_KEY);
+      if (!raw) { raw = sessionStorage.getItem(TOKEN_KEY); if (raw) { try { localStorage.setItem(TOKEN_KEY, raw); } catch {} } }
+      try { sessionStorage.removeItem(TOKEN_KEY); } catch {}
+      const t = JSON.parse(raw || 'null');
       if (t && t.expiry > Date.now() + 60000) { this.token = t.token; this.tokenExpiry = t.expiry; this.grantedScopes = t.scope || ''; }
     } catch {}
   }
@@ -63,7 +69,8 @@ export class GoogleDriveAdapter extends EventTarget {
           this.token = resp.access_token;
           this.tokenExpiry = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
           this.grantedScopes = resp.scope || '';
-          try { sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token: this.token, expiry: this.tokenExpiry, scope: this.grantedScopes })); } catch {}
+          try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: this.token, expiry: this.tokenExpiry, scope: this.grantedScopes })); } catch {}
+          this.rememberAccount();
           localStorage.setItem('dmp:consented', '1');
           if (this.hasEditAccess()) localStorage.setItem(EDIT_KEY, '1');
           this.dispatchEvent(new Event('authchange'));
@@ -71,7 +78,10 @@ export class GoogleDriveAdapter extends EventTarget {
         },
         error_callback: (e) => rej(new Error((e && e.type) || 'Sign-in was closed')),
       });
-      client.requestAccessToken({ prompt: prompt ?? (localStorage.getItem('dmp:consented') ? '' : 'consent') });
+      const opts = { prompt: prompt ?? (localStorage.getItem('dmp:consented') ? '' : 'consent') };
+      let hint = ''; try { hint = localStorage.getItem(HINT_KEY) || ''; } catch {}
+      if (hint) opts.hint = hint; // login_hint: Google goes straight to this account
+      client.requestAccessToken(opts);
     });
     if (window.google && window.google.accounts && window.google.accounts.oauth2) return start();
     return loadGis().then(start);
@@ -84,14 +94,25 @@ export class GoogleDriveAdapter extends EventTarget {
     return true;
   }
 
+  // Remember which Google account signed in (kept only on this device) for the next reconnect.
+  async rememberAccount() {
+    try {
+      const r = await this.json(API + '/about?fields=user(emailAddress)', {}, { retries: 1 });
+      const email = r && r.user && r.user.emailAddress;
+      if (email) localStorage.setItem(HINT_KEY, email);
+    } catch {}
+  }
+
   disconnect() {
     const t = this.token;
+    try { localStorage.removeItem(HINT_KEY); } catch {}
     this.clearToken();
     try { if (t && window.google) window.google.accounts.oauth2.revoke(t, () => {}); } catch {}
   }
   clearToken() {
     this.token = null; this.tokenExpiry = 0;
     try { sessionStorage.removeItem(TOKEN_KEY); } catch {}
+    try { localStorage.removeItem(TOKEN_KEY); } catch {}
     this.dispatchEvent(new Event('authchange'));
   }
 
@@ -216,14 +237,14 @@ export class GoogleDriveAdapter extends EventTarget {
     const cached = localStorage.getItem(idKey);
     if (cached) {
       try {
-        const m = await this.json(API + '/files/' + encodeURIComponent(cached) + '?fields=id,modifiedTime,trashed');
+        const m = await this.json(API + '/files/' + encodeURIComponent(cached) + '?fields=id,modifiedTime,md5Checksum,trashed');
         if (!m.trashed) return m;
       } catch (e) { if (e.name === 'AuthRequiredError') throw e; }
       localStorage.removeItem(idKey);
     }
     const files = this.useAppData
-      ? await this.listAll("name = '" + name + "' and trashed = false", 'id,modifiedTime', '&spaces=appDataFolder')
-      : await this.listAll("'" + q(this.folderId) + "' in parents and name = '" + name + "' and trashed = false", 'id,modifiedTime');
+      ? await this.listAll("name = '" + name + "' and trashed = false", 'id,modifiedTime,md5Checksum', '&spaces=appDataFolder')
+      : await this.listAll("'" + q(this.folderId) + "' in parents and name = '" + name + "' and trashed = false", 'id,modifiedTime,md5Checksum');
     files.sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
     if (files[0]) localStorage.setItem(idKey, files[0].id);
     return files[0] || null;

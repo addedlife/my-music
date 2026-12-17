@@ -115,3 +115,25 @@ export function shortModel(model) {
   if (!m) return '';
   return m.replace(/\s*\(.*\)\s*$/, '');
 }
+
+/**
+ * Where a song was made: 'sg' for SongGenerator songs (their model names the SG path, like
+ * "Suno 4.5 (chirp-auk / SG Fusion)", or the song sits in the legacy SG archive), 'suno' for songs
+ * made directly in Suno (a plain "Suno ..." model, or a "(Suno ...)" title from the Suno exporter),
+ * and '' when neither can be told.
+ */
+export function trackSourceKind(track) {
+  const t = track || {};
+  const model = String(t.model || '');
+  if (modelInfo(model).via || /\bSG\b/.test(model) || /song\s*generator/i.test(model)) return 'sg';
+  if (String(t.archive || '').trim().toLowerCase() === 'sg') return 'sg';
+  if (/^suno\b/i.test(model.trim())) return 'suno';
+  if (/\(suno\b[^)]*\)\s*$/i.test(String(t.title || '')) || /\(suno\b[^)]*\)\.[a-z0-9]+$/i.test(String(t.filename || ''))) return 'suno';
+  return '';
+}
+
+export const SOURCE_FILTERS = [
+  { id: '', label: 'All' },
+  { id: 'sg', label: 'SongGenerator' },
+  { id: 'suno', label: 'Suno' },
+];

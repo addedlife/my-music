@@ -51,19 +51,28 @@ const trustBlobSize = () => adapter.kind !== 'mock'; // the demo adapter's "file
 const wantSize = (t) => { const d = store.driveInfo.get(t.fileId); return (d && d.size) || t.size || 0; };
 const srcInfo = (t) => { const d = store.driveInfo.get(t.fileId); return { srcSize: (d && d.size) || t.size || 0, srcMod: (d && d.modifiedTime) || '', srcMd5: (d && d.md5) || '' }; };
 
+const refreshing = new Set();
+// A cached copy that Drive says was replaced: fetch the new one quietly for next time, never blocking playback.
+function refreshStaleLater(track) {
+  const id = track.fileId;
+  if (refreshing.has(id) || !adapter.hasValidToken() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+  refreshing.add(id);
+  adapter.fetchAudio(id).then(async (fresh) => {
+    if (store.offline.has(id)) { await idb.putPinned(id, fresh, srcInfo(track)); store.stale.delete(id); }
+    else await idb.putLru(id, fresh).catch(() => {});
+    store.stale.delete(id);
+    art.request(track, { high: false, blob: fresh }).catch(() => {});
+  }).catch(() => {}).finally(() => refreshing.delete(id));
+}
+
 async function resolveBlob(track, signal) {
   const cached = await idb.getCached(track.fileId);
   if (cached) {
-    // The Drive file was replaced since this copy was saved: fetch the new one now (next play), fall back to the old copy if that fails
+    // Play the local copy immediately, even when it looks stale (the Drive file was replaced since it
+    // was saved). The fresh copy is fetched in the background and used from the next play on.
     const stale = store.stale.has(track.fileId) || (trustBlobSize() && wantSize(track) && cached.size !== wantSize(track) && !store.offline.has(track.fileId));
-    if (!stale || !adapter.hasValidToken() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return cached;
-    try {
-      const fresh = await adapter.fetchAudio(track.fileId, signal);
-      if (store.offline.has(track.fileId)) { await idb.putPinned(track.fileId, fresh, srcInfo(track)); store.stale.delete(track.fileId); }
-      else idb.putLru(track.fileId, fresh).catch(() => {});
-      art.request(track, { high: true, blob: fresh }).catch(() => {});
-      return fresh;
-    } catch (e) { if (e && e.name === 'AbortError') throw e; return cached; }
+    if (stale) refreshStaleLater(track);
+    return cached;
   }
   const blob = await adapter.fetchAudio(track.fileId, signal);
   art.request(track, { high: true, blob }).catch(() => {}); // the whole file is already here: read its cover for free
@@ -121,7 +130,7 @@ A.filterSummary = () => {
   const u = ctx.ui.library; const f = u.filters; const parts = [];
   if (u.query) parts.push('“' + u.query + '”');
   if (f.liked) parts.push('Liked'); if (f.unplayed) parts.push('Unplayed'); if (f.unrated) parts.push('Unrated'); if (f.offline) parts.push('Offline'); if (f.instrumental) parts.push('Instrumental');
-  if (f.minRating) parts.push(f.minRating + '★ & up'); if (f.model) parts.push(f.model.replace(/\s*\(.*\)$/, '')); if (f.archive) parts.push(f.archive);
+  if (f.minRating) parts.push(f.minRating + '★ & up'); if (f.source) parts.push(f.source === 'suno' ? 'Suno' : 'SongGenerator'); if (f.model) parts.push(f.model.replace(/\s*\(.*\)$/, '')); if (f.archive) parts.push(f.archive);
   return parts.length ? parts.join(' · ') : 'All songs (no search or filters)';
 };
 A.playlistMenu = (anchor, pid, after) => {
@@ -308,6 +317,7 @@ async function boot() {
     onSkip: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'skip', listenSec: listened })),
     onListen: (id, sec) => store.mutate((s) => C.addListen(s, id, store.deviceId, sec), { sync: false }),
     onDuration: (id, d) => { const t = store.byId.get(id); if (t && !t.durationSec && Number.isFinite(d)) { t.durationSec = Math.round(d); t.durationText = Math.floor(d / 60) + ':' + String(Math.round(d % 60)).padStart(2, '0'); } },
+    protect: (ids) => idb.protectLru(ids),
     onError: (msg, e) => { if (e && e.name === 'AuthRequiredError') { renderBanner(); toast('Reconnect Google Drive to stream songs that aren’t downloaded', { action: 'Reconnect', onAction: () => A.connect(), timeout: 5000 }); } else toast(msg, { kind: 'err' }); },
   });
   mountPlayer(ctx);
@@ -339,6 +349,13 @@ async function boot() {
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
   adapter.preload();
   if (adapter.hasValidToken()) sync.fullSync().then(() => edits.pending() && edits.process()).catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
+
+  // Live library refresh: while the app is open, online and signed in, check library-extra.json about
+  // once a minute (only its md5/modifiedTime unless it changed), so new Suno songs show up as they land.
+  if (!DEMO) setInterval(() => {
+    if (document.visibilityState !== 'visible' || navigator.onLine === false || !adapter.hasValidToken() || sync.busy) return;
+    sync.refreshExtraIfChanged().catch(() => {});
+  }, 60000);
   ctx.art = art; ctx.thumbs = thumbs;
   if (adapter.hasValidToken() && thumbs.allowed()) thumbs.schedule(4000);
   ctx.updates = mountUpdates();

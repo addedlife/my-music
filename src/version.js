@@ -11,7 +11,7 @@
 // Also keep package.json's "version" equal to this (the check enforces that too).
 // The release moment is stamped by the build (vite defines __BUILD_TIME__); nothing is typed.
 // ─────────────────────────────────────────────────────────────────────────────
-export const APP_VERSION = '2.9.0';
+export const APP_VERSION = '2.10.0';
 
 // The oldest build still allowed to keep running. A copy below it updates itself instead of offering.
 // Raise it ONLY for a release that makes an older copy unsafe or broken.
