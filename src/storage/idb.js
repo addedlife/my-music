@@ -1,5 +1,4 @@
 // IndexedDB: meta (index/state/deviceId/...), audioBlobs (pinned offline), lruCache (auto-cached recent streams).
-export const LRU_MAX = 15;
 let dbName = 'dmp';
 let dbp = null;
 export function setDbName(name) { dbName = name; dbp = null; }
@@ -77,23 +76,52 @@ export async function hasCached(fileId) {
   return a !== undefined || b !== undefined;
 }
 
+// Auto-cache limits: up to LRU_MAX songs or LRU_MAX_BYTES, whichever comes first. When the browser
+// reports its storage quota, the byte budget is also kept under a quarter of the free space.
+export const LRU_MAX = 50;
+export const LRU_MAX_BYTES = 250 * 1024 * 1024;
+let lruProtected = new Set(); // the playing song and the next queued songs are never evicted
+export function protectLru(ids) { lruProtected = new Set((ids || []).filter(Boolean)); }
+
+async function lruByteBudget() {
+  let budget = LRU_MAX_BYTES;
+  try {
+    const est = await storageEstimate();
+    if (est && est.quota) {
+      const free = Math.max(0, est.quota - (est.usage || 0));
+      budget = Math.min(budget, Math.max(40 * 1024 * 1024, free * 0.25 + 0));
+    }
+  } catch {}
+  return budget;
+}
+
 export async function putLru(fileId, blob, max = LRU_MAX) {
   try {
     await run('lruCache', 'readwrite', (s) => s.put({ fileId, blob, size: blob.size, lastUsed: Date.now() }, fileId));
   } catch (e) {
-    if (isQuotaError(e)) { await evictLru(Math.max(0, max - 5)); return false; }
-    throw e;
+    if (isQuotaError(e)) {
+      await evictLru(Math.max(0, max - 10), { force: true });
+      try { await run('lruCache', 'readwrite', (s) => s.put({ fileId, blob, size: blob.size, lastUsed: Date.now() }, fileId)); } catch { return false; }
+    } else throw e;
   }
   await evictLru(max);
   return true;
 }
 
-export async function evictLru(max = LRU_MAX) {
+export async function evictLru(max = LRU_MAX, { force = false } = {}) {
   const all = (await run('lruCache', 'readonly', (s) => s.getAll())) || [];
-  if (all.length <= max) return 0;
+  const budget = force ? Math.floor((await lruByteBudget()) / 2) : await lruByteBudget();
+  let count = all.length;
+  let bytes = all.reduce((a, r) => a + (r.size || 0), 0);
+  if (count <= max && bytes <= budget) return 0;
   all.sort((a, b) => a.lastUsed - b.lastUsed);
-  const drop = all.slice(0, all.length - max);
-  await run('lruCache', 'readwrite', (s) => { for (const r of drop) s.delete(r.fileId); return null; });
+  const drop = [];
+  for (const r of all) {
+    if (count <= max && bytes <= budget) break;
+    if (lruProtected.has(r.fileId)) continue;
+    drop.push(r); count--; bytes -= r.size || 0;
+  }
+  if (drop.length) await run('lruCache', 'readwrite', (s) => { for (const r of drop) s.delete(r.fileId); return null; });
   return drop.length;
 }
 

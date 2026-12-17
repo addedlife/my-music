@@ -6,6 +6,15 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.10.0',
+    notes: [
+      'Filters has a Source choice, All, SongGenerator or Suno, and Suno songs made outside SongGenerator always stay in the library after syncing.',
+      'The next songs in your queue load early, so there is no gap between songs, and a saved copy plays right away even when Drive has a newer one.',
+      'More streamed songs stay cached, up to 50 songs or about 250 MB, and the Google Drive sign-in lasts through closing the app.',
+      'New songs added to your Drive library show up on their own within about a minute while MusicMan is open.',
+    ],
+  },
+  {
     version: '2.9.0',
     notes: [
       'The Library has an Unrated pill. It lists every song with no stars, played or not, so you can grade them.',
