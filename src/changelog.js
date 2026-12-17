@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.10.1',
+    notes: [
+      'Now Playing has a Style tab between Lyrics and Up Next that shows the song\'s style note, with a Copy button to copy it.',
+    ],
+  },
+  {
     version: '2.10.0',
     notes: [
       'Filters has a Source choice, All, SongGenerator or Suno, and Suno songs made outside SongGenerator always stay in the library after syncing.',

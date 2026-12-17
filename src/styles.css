@@ -241,6 +241,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .q-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .q-d{color:var(--mut);font-size:13px}
 .notes{width:100%;min-height:220px;resize:vertical;line-height:1.7;font-size:15px}
+.seg button{white-space:nowrap;min-width:0;padding:0 4px}
+.style-note{padding:0 2px 24px;min-width:0}
+.style-bar{display:flex;justify-content:flex-end;margin:0 0 6px}
+.style-copy{height:28px;padding:0 10px;font-size:12.5px}
+.style-text{margin:0;padding:8px 10px;border-radius:12px;background:var(--surf);border:1px solid var(--line);color:var(--txt);font-size:15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext}
+@media (max-width:400px){.seg button{font-size:12.5px;padding:0 2px}}
+@media (pointer:coarse){.style-copy.chip{height:30px;padding:0 12px}}
 /* popover / menu */
 .popover{position:fixed;z-index:40;min-width:200px;max-width:min(320px,92vw);max-height:70vh;overflow-y:auto;background:var(--glass);backdrop-filter:blur(30px) saturate(1.5);-webkit-backdrop-filter:blur(30px) saturate(1.5);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:6px;opacity:0;transform:scale(.96) translateY(-4px);transform-origin:top right;transition:opacity .15s,transform .18s var(--ease)}
 .popover.in{opacity:1;transform:none}
@@ -479,6 +486,6 @@ textarea.field{padding:12px;height:auto}
 html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body,.app,button,.row,.card,.pl-row,.m-row,.q-row,.tab,.chip{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 button,a,.view-in,.scroller,.tab,.chip,.ic,.card,.row,.pl-row,.m-row,.q-row,[role=button],summary,label{touch-action:pan-x pan-y}
-input,textarea,select,[contenteditable=true],.lyrics,.bl-row-text,.bl-note{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.bl-note{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 /* iOS zooms the page when a focused field's text is under 16px. Keep 16px on touch screens only. */
 @media (pointer:coarse){input,textarea,select,.field,.field.sm,.notes,.bl-text{font-size:16px!important}}

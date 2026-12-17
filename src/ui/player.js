@@ -4,6 +4,11 @@ import { $, artHtml, starsHtml, menu } from './components.js';
 import { escapeHtml, formatDuration, isSectionHeader, shortModel, sourceInfo } from '../utils/normalize.js';
 import { SPEEDS, SLEEP_OPTIONS } from '../audio/playerEngine.js';
 
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  try { const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch { return false; }
+}
+
 export function mountPlayer(ctx) {
   const mini = $('#mini'); const sheet = $('#sheet');
   const E = ctx.engine;
@@ -53,11 +58,14 @@ export function mountPlayer(ctx) {
 
   const panelHtml = () => {
     const t = E.track;
-    const seg = '<div class="seg" role="tablist">' + [['lyrics', 'Lyrics'], ['queue', 'Up Next'], ['notes', 'Notes']].map(([id, l]) => '<button role="tab" class="' + (panel === id ? 'on' : '') + '" data-panel="' + id + '" data-testid="panel-' + id + '" aria-selected="' + (panel === id) + '">' + l + '</button>').join('') + '</div>';
+    const seg = '<div class="seg" role="tablist">' + [['lyrics', 'Lyrics'], ['style', 'Style'], ['queue', 'Up Next'], ['notes', 'Notes']].map(([id, l]) => '<button role="tab" class="' + (panel === id ? 'on' : '') + '" data-panel="' + id + '" data-testid="panel-' + id + '" aria-selected="' + (panel === id) + '">' + l + '</button>').join('') + '</div>';
     let body = '';
     if (panel === 'lyrics') {
       const lines = String(t.lyrics || '').split(/\r?\n/);
       body = t.lyrics ? '<div class="lyrics" data-testid="lyrics">' + lines.map((l) => l.trim() === '' ? '<div class="lyr-gap"></div>' : isSectionHeader(l) ? (() => { const inner = l.trim().replace(/^\[|\]$/g, ''); return inner.length <= 26 && !/:/.test(inner) ? '<p class="lyr-h" dir="auto">' + escapeHtml(inner) + '</p>' : '<p class="lyr-dir" dir="auto">' + escapeHtml(inner) + '</p>'; })() : '<p class="lyr" dir="auto">' + escapeHtml(l) + '</p>').join('') + '</div>' : '<div class="empty small"><p>No lyrics for this song.</p></div>';
+    } else if (panel === 'style') {
+      const st = String(t.style || '').trim();
+      body = st ? '<div class="style-note" data-testid="style-note"><div class="style-bar"><button class="chip style-copy" data-p="copy-style" data-testid="style-copy">Copy</button></div><p class="style-text" dir="auto">' + escapeHtml(st) + '</p></div>' : '<div class="empty small" data-testid="style-empty"><p>No style note for this song.</p></div>';
     } else if (panel === 'queue') {
       const up = E.upNext();
       body = '<div class="queue" data-testid="queue-list">' + (up.length ? up.map((id, i) => { const q = ctx.store.byId.get(id); if (!q) return ''; return '<div class="q-row" data-testid="queue-row"><button class="q-main" data-q="' + (E.index + 1 + i) + '">' + artHtml(q, 'xs') + '<span class="q-t" dir="auto">' + escapeHtml(q.title) + '</span><span class="q-d">' + escapeHtml(q.durationText || '') + '</span></button><button class="ic" data-qrm="' + (E.index + 1 + i) + '" aria-label="Remove from queue">' + icon('x', 16) + '</button></div>'; }).join('') : '<div class="empty small"><p>' + (E.repeat === 'all' ? 'Repeat is on — the queue starts over.' : 'Nothing queued. Add songs with “Play Next”.') + '</p></div>') + '</div>';
@@ -78,7 +86,7 @@ export function mountPlayer(ctx) {
     if (!dragging) { const html = controlsHtml(); if (html !== lastControls) { lastControls = html; sheet.querySelector('.np-main').innerHTML = html; updateTime(); } }
     const side = sheet.querySelector('.np-side');
     const editingNotes = panel === 'notes' && document.activeElement && document.activeElement.matches('[data-testid="notes"]');
-    const sig = t.fileId + '|' + (t.lyrics || '').length + '|' + (t.lyrics || '').slice(0, 40); // an edit to the lyrics refreshes the panel
+    const sig = t.fileId + '|' + (t.lyrics || '').length + '|' + (t.lyrics || '').slice(0, 40) + '|' + (t.style || '').length + '|' + (t.style || '').slice(0, 40); // an edit to the lyrics refreshes the panel
     if (full || panelTrack !== sig || panel === 'queue') { if (!editingNotes || panelTrack !== sig) { side.innerHTML = panelHtml(); panelTrack = sig; } }
   };
 
@@ -110,6 +118,13 @@ export function mountPlayer(ctx) {
       case 'repeat': E.cycleRepeat(); break;
       case 'like': ctx.actions.toggleLike(t.fileId); break;
       case 'dl': ctx.actions.toggleDownload(t.fileId); break;
+      case 'copy-style': {
+        const text = String(t.style || '').trim(); if (!text) break;
+        const btn = el.closest('[data-p="copy-style"]') || el;
+        const done = (ok) => { btn.textContent = ok ? 'Copied' : 'Copy failed'; clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = 'Copy'; }, 1500); };
+        copyText(text).then(done);
+        break;
+      }
       case 'more': ctx.actions.trackMenu(el, t.fileId, {}); break;
       case 'speed': menu(el, SPEEDS.map((s) => ({ id: String(s), label: s + '×', checked: s === E.rate, testid: 'speed-' + s })), (v) => E.setRate(Number(v)), { testid: 'speed-menu', align: 'start' }); break;
       case 'sleep': menu(el, SLEEP_OPTIONS.map((s) => ({ id: s.id, label: s.label, checked: s.id === E.sleep, testid: 'sleep-' + s.id })), (v) => E.setSleep(v), { testid: 'sleep-menu', align: 'start' }); break;
