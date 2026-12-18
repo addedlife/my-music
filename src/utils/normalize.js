@@ -72,6 +72,33 @@ export function isSectionHeader(line) {
 }
 
 /**
+ * Some Suno exports carry no model version: their tag says SUNO_MODEL "unknown", the file name ends in a bare
+ * "(Suno)", and the library records "Suno unknown (chirp)". When the title or file name does name the version,
+ * like "(Suno v6-mini)", that version is used. Otherwise the song is labelled "Suno (version not recorded)",
+ * never a guessed version. Any other model is returned unchanged.
+ */
+export const SUNO_VERSION_NOT_RECORDED = 'Suno (version not recorded)';
+
+export function isUnknownModel(model) {
+  return /^(?:suno\s+)?unknown\b/i.test(String(model || '').trim());
+}
+
+export function sunoVersionFromName(...names) {
+  for (const n of names) {
+    const m = /\(\s*suno\s+v?\s*(\d+(?:\.\d+)?(?:\s*[-+]\s*[a-z0-9]+|\+)?)\s*\)\s*(?:\.[a-z0-9]{2,4})?\s*$/i.exec(String(n || ''));
+    if (m) return 'Suno ' + m[1].replace(/\s+/g, '').toLowerCase();
+  }
+  return '';
+}
+
+export function resolveModel(track) {
+  const t = track || {};
+  const model = String(t.model || '').trim();
+  if (!isUnknownModel(model)) return model;
+  return sunoVersionFromName(t.title, t.filename) || SUNO_VERSION_NOT_RECORDED;
+}
+
+/**
  * Splits a library "Model" string such as "Suno 4.5 (chirp-auk / SG Fusion)" into what it says.
  *   name    "Suno 4.5"                       the model people know it by
  *   engine  "chirp-auk"                      the provider's own build name, when there is one
@@ -113,6 +140,7 @@ export function rowSource(model) {
 export function shortModel(model) {
   const m = String(model || '').trim();
   if (!m) return '';
+  if (m === SUNO_VERSION_NOT_RECORDED) return m;
   return m.replace(/\s*\(.*\)\s*$/, '');
 }
 

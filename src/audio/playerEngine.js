@@ -1,6 +1,7 @@
 import { PlaySession, listenDelta, wallDelta } from './playTracker.js';
 import { makeToneWav } from '../drive/wav.js';
 import { pushHistory, prevAction } from './playHistory.js';
+import { shortModel } from '../utils/normalize.js';
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 export const SLEEP_OPTIONS = [
@@ -457,7 +458,7 @@ export class PlayerEngine extends EventTarget {
   updateMetadata() {
     const ms = navigator.mediaSession; const t = this.track;
     if (!ms || !t || typeof MediaMetadata === 'undefined') return;
-    const meta = (artwork) => new MediaMetadata({ title: t.title, artist: (t.model || 'My Library').replace(/\s*\(.*\)$/, ''), album: t.archive || 'Library', artwork });
+    const meta = (artwork) => new MediaMetadata({ title: t.title, artist: shortModel(t.model) || 'My Library', album: t.archive || 'Library', artwork });
     try {
       // App icon first (instant), then the track's own cover as soon as it has been read from the file.
       ms.metadata = meta([{ src: this.artworkUrl(192), sizes: '192x192', type: 'image/png' }, { src: this.artworkUrl(512), sizes: '512x512', type: 'image/png' }]);

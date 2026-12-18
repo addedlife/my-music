@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.11.1',
+    notes: [
+      'Suno songs whose file records no model version now show "Suno (version not recorded)" instead of "Suno unknown", in the list, Now Playing and the Models picker.',
+    ],
+  },
+  {
     version: '2.11.0',
     notes: [
       'Filters now has a multi-select Models picker so you can pick any combination of models at once, with a selected count and one-tap All reset.',

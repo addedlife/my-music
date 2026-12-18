@@ -1,6 +1,6 @@
 import { createEmptyState, getTrackStats } from './crdt.js';
 import * as idb from '../storage/idb.js';
-import { buildSearchString, formatDuration } from '../utils/normalize.js';
+import { buildSearchString, formatDuration, resolveModel } from '../utils/normalize.js';
 import { mergeDeleted, deletedIdSet } from '../drive/adapter.js';
 
 const listeners = new Map();
@@ -33,7 +33,7 @@ export const store = {
       seen.add(t.fileId);
       const o = this.overrides.get(t.fileId); if (o) t = { ...t, ...o }; // edits not yet saved to Drive
       const durationSec = Number(t.durationSec) || 0;
-      all.push({ ...t, title: String(t.title || 'Untitled'), durationSec, durationText: t.durationText || (durationSec ? formatDuration(durationSec) : ''), instrumental: t.instrumental === true || t.instrumental === 'Yes', model: t.model || '', archive: t.archive || '' });
+      all.push({ ...t, title: String(t.title || 'Untitled'), durationSec, durationText: t.durationText || (durationSec ? formatDuration(durationSec) : ''), instrumental: t.instrumental === true || t.instrumental === 'Yes', model: resolveModel(t), archive: t.archive || '' });
     }
     this.tracks = all;
     this.byId = new Map(all.map((t) => [t.fileId, t]));
