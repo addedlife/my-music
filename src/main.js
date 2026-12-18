@@ -9,7 +9,8 @@ import { DownloadManager } from './offline/downloadManager.js';
 import { PlayerEngine } from './audio/playerEngine.js';
 import { preparePlayableBlob } from './audio/audioBlob.js';
 import { art } from './art/artManager.js';
-import { filterTracks, sortTracks, defaultFilters } from './library/query.js';
+import { filterTracks, sortTracks, defaultFilters, selectedModels } from './library/query.js';
+import { rowSource } from './utils/normalize.js';
 import { icon } from './ui/icons.js';
 import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
 import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
@@ -149,7 +150,7 @@ A.filterSummary = () => {
   const u = ctx.ui.library; const f = u.filters; const parts = [];
   if (u.query) parts.push('“' + u.query + '”');
   if (f.liked) parts.push('Liked'); if (f.unplayed) parts.push('Unplayed'); if (f.unrated) parts.push('Unrated'); if (f.offline) parts.push('Offline'); if (f.instrumental) parts.push('Instrumental');
-  if (f.minRating) parts.push(f.minRating + '★ & up'); if (f.source) parts.push(f.source === 'suno' ? 'Suno' : 'SongGenerator'); if (f.model) parts.push(f.model.replace(/\s*\(.*\)$/, '')); if (f.archive) parts.push(f.archive);
+  if (f.minRating) parts.push(f.minRating + '★ & up'); if (f.source) parts.push(f.source === 'suno' ? 'Suno' : 'SongGenerator'); const ms = selectedModels(f); if (ms.length) parts.push(ms.map(rowSource).join(', ')); if (f.archive) parts.push(f.archive);
   return parts.length ? parts.join(' · ') : 'All songs (no search or filters)';
 };
 A.playlistMenu = (anchor, pid, after) => {

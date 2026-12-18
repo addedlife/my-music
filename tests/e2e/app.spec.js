@@ -47,7 +47,12 @@ test('filters and sorting; Instrumental chip hidden when none are instrumental',
   await boot(page);
   await expect(page.getByTestId('pill-instrumental')).toHaveCount(0);
   await page.getByTestId('filters-btn').click();
-  await page.getByTestId('filter-model').selectOption({ index: 1 });
+  const modelOpts = page.getByTestId('filter-model-opt');
+  await modelOpts.nth(0).click();
+  await expect(count(page)).toHaveText('10 songs');
+  await modelOpts.nth(1).click();
+  await expect(count(page)).toHaveText('20 songs');
+  await modelOpts.nth(1).click();
   await expect(count(page)).toHaveText('10 songs');
   await page.getByTestId('filter-archive').selectOption('2025-12');
   await expect(count(page)).not.toHaveText('10 songs');

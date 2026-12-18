@@ -2,8 +2,8 @@ import { icon } from './icons.js';
 import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, modal, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
 import { VirtualList, trackRowHtml, bindRowActions, ROW_H } from './trackList.js';
 import { createIndexRail } from './indexRail.js';
-import { escapeHtml, formatLongDuration, formatDuration, shortModel, SOURCE_FILTERS } from '../utils/normalize.js';
-import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, SMART_VIEWS, smartViewTracks, styleKeywords } from '../library/query.js';
+import { escapeHtml, formatLongDuration, formatDuration, shortModel, rowSource, SOURCE_FILTERS } from '../utils/normalize.js';
+import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, selectedModels, toggleModel, SMART_VIEWS, smartViewTracks, styleKeywords } from '../library/query.js';
 import { livePlaylists, getTrackStats } from '../state/crdt.js';
 import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
@@ -67,7 +67,7 @@ export function libraryView(ctx, root) {
     if (ctx.store.hasInstrumental) p.push(['instrumental', 'Instrumental']);
     const f = ui.filters;
     const on = { all: !f.liked && !f.unplayed && !f.unrated && !f.offline && !f.minRating && !f.instrumental, liked: f.liked, unplayed: f.unplayed, unrated: f.unrated, offline: f.offline, rated: f.minRating >= 4, instrumental: f.instrumental };
-    const adv = (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0);
+    const adv = (selectedModels(f).length ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0);
     return '<div class="pills-q">' + p.map(([id, l]) => '<button class="pill' + (on[id] ? ' on' : '') + '" data-pill="' + id + '" data-testid="pill-' + id + '" aria-pressed="' + !!on[id] + '">' + l + '</button>').join('') + '</div>' +
       '<div class="pills-t"><button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
       '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + SORTS.find((s) => s.id === ui.sort).label + '</span></button></div>';
@@ -96,7 +96,8 @@ export function libraryView(ctx, root) {
     if (p) {
       const f = ui.filters; const id = p.dataset.pill;
       if (id === 'all') { Object.assign(f, { liked: false, unplayed: false, unrated: false, offline: false, minRating: 0, instrumental: false }); }
-      else if (id === 'rated') f.minRating = f.minRating >= 4 ? 0 : 4;
+      else if (id === 'rated') { f.minRating = f.minRating >= 4 ? 0 : 4; if (f.minRating) f.unrated = false; }
+      else if (id === 'unrated') { f.unrated = !f.unrated; if (f.unrated) f.minRating = 0; }
       else f[id] = !f[id];
       renderPills(); v.update(); return;
     }
@@ -108,14 +109,53 @@ export function libraryView(ctx, root) {
   function openFilters(anchor) {
     const f = ui.filters;
     const opt = (vals, cur, fmt = (x) => x) => '<option value="">All</option>' + vals.map((x) => '<option value="' + escapeHtml(x) + '"' + (x === cur ? ' selected' : '') + '>' + escapeHtml(fmt(x)) + '</option>').join('');
+    const curModels = selectedModels(f);
+    const modelMeta = (n) => (n ? n + ' selected' : 'All');
+    const modelOptsHtml = ctx.store.models.length
+      ? ctx.store.models.map((m) => {
+          const on = curModels.includes(m);
+          return '<button type="button" class="model-opt' + (on ? ' on' : '') + '" data-model="' + escapeHtml(m) + '" data-testid="filter-model-opt" aria-pressed="' + on + '">' + icon('check', 14) + '<span>' + escapeHtml(rowSource(m)) + '</span></button>';
+        }).join('')
+      : '<span class="fp-model-empty">No models recorded</span>';
     const el = popover(anchor, '<div class="filters-pop"><h4>Filters</h4>' +
       '<label>Source<select class="field" data-f="source" data-testid="filter-source">' + SOURCE_FILTERS.map((o) => '<option value="' + o.id + '"' + (o.id === (f.source || '') ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select></label>' +
-      '<label>Model<select class="field" data-f="model" data-testid="filter-model">' + opt(ctx.store.models, f.model, shortModel) + '</select></label>' +
+      '<div class="fp-model-sec"><div class="fp-model-head"><span class="fp-model-lbl">Models <em class="fp-model-meta" data-testid="filter-models-count">' + modelMeta(curModels.length) + '</em></span><button type="button" class="fp-model-all" data-model-all data-testid="filter-models-all"' + (curModels.length ? '' : ' disabled') + '>All</button></div>' +
+      '<div class="model-picker" data-testid="filter-model" role="group" aria-label="Models">' + modelOptsHtml + '</div></div>' +
       '<label>Archive<select class="field" data-f="archive" data-testid="filter-archive">' + opt(ctx.store.archives, f.archive) + '</select></label>' +
       '<label>Minimum rating<select class="field" data-f="minRating" data-testid="filter-rating"><option value="0">Any</option>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === f.minRating ? ' selected' : '') + '>' + '★'.repeat(n) + (n < 5 ? ' & up' : '') + '</option>').join('') + '</select></label>' +
       '<div class="fp-actions"><button class="btn ghost sm" data-testid="filters-reset">Reset all</button><button class="btn primary sm" data-testid="filters-done">Done</button></div></div>', { testid: 'filters-pop', cls: 'pad' });
     if (!el) return;
-    el.addEventListener('change', (e) => { const s = e.target.closest('[data-f]'); if (!s) return; f[s.dataset.f] = s.dataset.f === 'minRating' ? Number(s.value) : s.value; renderPills(); v.update(); });
+    const syncModelUi = () => {
+      const sel = new Set(selectedModels(f));
+      el.querySelectorAll('[data-model]').forEach((b) => {
+        const on = sel.has(b.dataset.model);
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+      const meta = el.querySelector('[data-testid="filter-models-count"]');
+      if (meta) meta.textContent = modelMeta(sel.size);
+      const allBtn = el.querySelector('[data-model-all]');
+      if (allBtn) allBtn.disabled = sel.size === 0;
+    };
+    el.addEventListener('click', (e) => {
+      const optBtn = e.target.closest('[data-model]');
+      if (optBtn) {
+        f.models = toggleModel(selectedModels(f), optBtn.dataset.model);
+        f.model = '';
+        syncModelUi(); renderPills(); v.update();
+        return;
+      }
+      if (e.target.closest('[data-model-all]')) {
+        f.models = []; f.model = '';
+        syncModelUi(); renderPills(); v.update();
+      }
+    });
+    el.addEventListener('change', (e) => {
+      const s = e.target.closest('[data-f]'); if (!s) return;
+      f[s.dataset.f] = s.dataset.f === 'minRating' ? Number(s.value) : s.value;
+      if (s.dataset.f === 'minRating' && f.minRating > 0) f.unrated = false;
+      renderPills(); v.update();
+    });
     el.querySelector('[data-testid="filters-reset"]').onclick = () => { ui.filters = defaultFilters(); renderPills(); v.update(); closePopover(); };
     el.querySelector('[data-testid="filters-done"]').onclick = () => closePopover();
   }

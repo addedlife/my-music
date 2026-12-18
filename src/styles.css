@@ -260,7 +260,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .menu-item.danger{color:#e5484d}.menu-item.danger .i{color:#e5484d}
 .menu-sep{height:1px;background:var(--line);margin:5px 6px}
 .menu-h{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut2);padding:6px 10px 2px;font-weight:700}
-.filters-pop{width:270px;display:flex;flex-direction:column;gap:8px}
+.filters-pop{width:min(300px,calc(100vw - 32px));display:flex;flex-direction:column;gap:10px}
+.fp-model-sec{display:flex;flex-direction:column;gap:6px}
+.fp-model-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:650;color:var(--mut)}
+.fp-model-lbl{display:flex;align-items:center;gap:6px}
+.fp-model-meta{font-style:normal;font-weight:600;color:var(--mut2)}
+.fp-model-all{font-size:12px;font-weight:650;color:var(--acc);padding:2px 8px;border-radius:999px;transition:background .15s,opacity .15s}
+.fp-model-all:hover:not(:disabled){background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.fp-model-all:disabled{opacity:.35;pointer-events:none}
+.model-picker{display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow-y:auto;overflow-x:hidden;padding:2px 0;-webkit-overflow-scrolling:touch}
+.model-opt{display:inline-flex;align-items:center;gap:5px;min-height:32px;max-width:100%;padding:5px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surf2);color:var(--txt);font-size:13px;font-weight:550;line-height:1.2;text-align:left;transition:background .15s,border-color .15s,color .15s}
+.model-opt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-opt .i{display:none;flex:none}
+.model-opt:hover{background:var(--hover)}
+.model-opt.on{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:color-mix(in srgb,var(--acc) 55%,transparent);color:var(--acc);font-weight:650}
+.model-opt.on .i{display:inline-flex}
+.fp-model-empty{font-size:13px;color:var(--mut2);padding:4px 0}
+@media (pointer:coarse){.model-opt{min-height:36px;padding:6px 11px}}
 .filters-pop h4{margin:0;font-size:15px}
 .filters-pop label,.lbl{display:flex;flex-direction:column;gap:3px;font-size:12.5px;font-weight:650;color:var(--mut)}
 .fp-actions{display:flex;justify-content:space-between}

@@ -13,18 +13,33 @@ export const SORTS = [
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 export function defaultFilters() {
-  return { model: '', archive: '', source: '', minRating: 0, unrated: false, unplayed: false, liked: false, offline: false, instrumental: false };
+  return { model: '', models: [], archive: '', source: '', minRating: 0, unrated: false, unplayed: false, liked: false, offline: false, instrumental: false };
+}
+
+export function selectedModels(f) {
+  if (!f) return [];
+  const arr = Array.isArray(f.models) ? f.models.filter(Boolean) : [];
+  if (arr.length) return [...new Set(arr)];
+  return f.model ? [f.model] : [];
+}
+
+export function toggleModel(models, model) {
+  const list = Array.isArray(models) ? models.filter(Boolean) : [];
+  if (!model) return [...new Set(list)];
+  return list.includes(model) ? list.filter((m) => m !== model) : [...new Set([...list, model])];
 }
 
 export function activeFilterCount(f) {
-  return (f.model ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unrated ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
+  return (selectedModels(f).length ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unrated ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
 }
 
 export function filterTracks(tracks, { query = '', filters = defaultFilters(), stateTracks = {}, offlineIds = new Set(), searchIndex = new Map() } = {}) {
   const tokens = queryTokens(query);
   const f = { ...defaultFilters(), ...filters };
+  const models = selectedModels(f);
+  const modelSet = models.length ? new Set(models) : null;
   return tracks.filter((t) => {
-    if (f.model && t.model !== f.model) return false;
+    if (modelSet && !modelSet.has(t.model)) return false;
     if (f.archive && t.archive !== f.archive) return false;
     if (f.source && trackSourceKind(t) !== f.source) return false;
     if (f.instrumental && !t.instrumental) return false;

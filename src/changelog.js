@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.11.0',
+    notes: [
+      'Filters now has a multi-select Models picker so you can pick any combination of models at once, with a selected count and one-tap All reset.',
+      'The Unrated pill and star-rating filter clear each other automatically so switching to Unrated always shows every unrated song, played or not.',
+    ],
+  },
+  {
     version: '2.10.2',
     notes: [
       'Songs play reliably on iPhone and Safari with verified audio MIME types, fresh in-memory audio blobs, and automatic retry when a cached copy or network request hiccups.',
