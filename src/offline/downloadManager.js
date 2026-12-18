@@ -1,4 +1,5 @@
 import * as idb from '../storage/idb.js';
+import { preparePlayableBlob } from '../audio/audioBlob.js';
 
 export class DownloadManager extends EventTarget {
   constructor({ adapter, store, concurrency = 3, onBlob }) {
@@ -46,7 +47,14 @@ export class DownloadManager extends EventTarget {
       const t = this.store.byId.get(id); const d = this.store.driveInfo.get(id);
       // A cached copy from before the file was replaced must not be re-pinned as if it were current
       if (blob && !forced && this.adapter.kind !== 'mock' && t && ((d && d.size) || t.size) && blob.size !== ((d && d.size) || t.size)) blob = null;
-      if (!blob) blob = await this.adapter.fetchAudio(id, ctl.signal);
+      const blobOpts = { filename: t && t.filename, allowSmall: this.adapter.kind === 'mock' };
+      if (blob) {
+        try { blob = await preparePlayableBlob(blob, blobOpts); } catch { blob = null; }
+      }
+      if (!blob) {
+        const raw = await this.adapter.fetchAudio(id, ctl.signal);
+        blob = await preparePlayableBlob(raw, blobOpts);
+      }
       if (ctl.signal.aborted) return;
       await idb.putPinned(id, blob, { srcSize: (d && d.size) || (t && t.size) || 0, srcMod: (d && d.modifiedTime) || '', srcMd5: (d && d.md5) || '' });
       this.store.offline.add(id); this.store.stale.delete(id); this.failedAt.delete(id);

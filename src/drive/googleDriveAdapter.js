@@ -1,4 +1,5 @@
 import { AuthRequiredError, DriveError, EditAccessError, abortableSleep, backoffDelay } from './adapter.js';
+import { preparePlayableBlob } from '../audio/audioBlob.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
@@ -119,7 +120,17 @@ export class GoogleDriveAdapter extends EventTarget {
   async request(url, opts = {}, { signal, retries = 5 } = {}) {
     for (let attempt = 0; ; attempt++) {
       if (!this.hasValidToken()) { this.dispatchEvent(new Event('authrequired')); throw new AuthRequiredError(); }
-      const res = await fetch(url, { ...opts, signal, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + this.token } });
+      let res;
+      try {
+        res = await fetch(url, { ...opts, signal, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + this.token } });
+      } catch (e) {
+        if ((signal && signal.aborted) || (e && e.name === 'AbortError')) throw e;
+        if (attempt < retries && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          await abortableSleep(backoffDelay(attempt), signal);
+          continue;
+        }
+        throw e;
+      }
       if (res.status === 401) { this.clearToken(); this.dispatchEvent(new Event('authrequired')); throw new AuthRequiredError(); }
       let retryable = res.status === 429 || res.status >= 500;
       if (res.status === 403) {
@@ -150,8 +161,22 @@ export class GoogleDriveAdapter extends EventTarget {
   }
   async downloadJson(id, signal) { return this.json(API + '/files/' + encodeURIComponent(id) + '?alt=media', { cache: 'no-store' }, { signal }); }
   async fetchAudio(fileId, signal) {
-    const res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', {}, { signal, retries: 3 });
-    return res.blob();
+    const retries = 2;
+    for (let attempt = 0; ; attempt++) {
+      const res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', {}, { signal, retries: 3 });
+      try {
+        const buf = await res.arrayBuffer();
+        const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+        return await preparePlayableBlob(new Blob([buf], { type: ct }));
+      } catch (e) {
+        if ((signal && signal.aborted) || (e && (e.name === 'AbortError' || e.name === 'AuthRequiredError'))) throw e;
+        if (attempt < retries && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          await abortableSleep(backoffDelay(attempt), signal);
+          continue;
+        }
+        throw e;
+      }
+    }
   }
   // Bytes start..end (inclusive) of a file, via an HTTP Range request. Resolves to fewer bytes near the end of the file.
   async fetchRange(fileId, start, end, signal) {

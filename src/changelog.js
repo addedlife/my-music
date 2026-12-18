@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.10.2',
+    notes: [
+      'Songs play reliably on iPhone and Safari with verified audio MIME types, fresh in-memory audio blobs, and automatic retry when a cached copy or network request hiccups.',
+    ],
+  },
+  {
     version: '2.10.1',
     notes: [
       'Now Playing has a Style tab between Lyrics and Up Next that shows the song\'s style note, with a Copy button to copy it.',

@@ -7,6 +7,7 @@ import { GoogleDriveAdapter } from './drive/googleDriveAdapter.js';
 import { SyncManager } from './sync/syncManager.js';
 import { DownloadManager } from './offline/downloadManager.js';
 import { PlayerEngine } from './audio/playerEngine.js';
+import { preparePlayableBlob } from './audio/audioBlob.js';
 import { art } from './art/artManager.js';
 import { filterTracks, sortTracks, defaultFilters } from './library/query.js';
 import { icon } from './ui/icons.js';
@@ -57,7 +58,8 @@ function refreshStaleLater(track) {
   const id = track.fileId;
   if (refreshing.has(id) || !adapter.hasValidToken() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
   refreshing.add(id);
-  adapter.fetchAudio(id).then(async (fresh) => {
+  adapter.fetchAudio(id).then(async (raw) => {
+    const fresh = await preparePlayableBlob(raw, { filename: track.filename, allowSmall: adapter.kind === 'mock' });
     if (store.offline.has(id)) { await idb.putPinned(id, fresh, srcInfo(track)); store.stale.delete(id); }
     else await idb.putLru(id, fresh).catch(() => {});
     store.stale.delete(id);
@@ -65,18 +67,35 @@ function refreshStaleLater(track) {
   }).catch(() => {}).finally(() => refreshing.delete(id));
 }
 
-async function resolveBlob(track, signal) {
-  const cached = await idb.getCached(track.fileId);
-  if (cached) {
-    // Play the local copy immediately, even when it looks stale (the Drive file was replaced since it
-    // was saved). The fresh copy is fetched in the background and used from the next play on.
-    const stale = store.stale.has(track.fileId) || (trustBlobSize() && wantSize(track) && cached.size !== wantSize(track) && !store.offline.has(track.fileId));
-    if (stale) refreshStaleLater(track);
-    return cached;
+async function resolveBlob(track, signal, { fresh = false } = {}) {
+  const blobOpts = { filename: track.filename, allowSmall: adapter.kind === 'mock' };
+  if (!fresh) {
+    const cached = await idb.getCached(track.fileId);
+    if (cached) {
+      try {
+        // Materialize an in-memory Blob with a verified audio MIME type (avoids iOS Safari IDB-Blob and MIME failures).
+        const playable = await preparePlayableBlob(cached, blobOpts);
+        // Play the local copy immediately, even when it looks stale (the Drive file was replaced since it
+        // was saved). The fresh copy is fetched in the background and used from the next play on.
+        const stale = store.stale.has(track.fileId) || (trustBlobSize() && wantSize(track) && playable.size !== wantSize(track) && !store.offline.has(track.fileId));
+        if (stale) refreshStaleLater(track);
+        return playable;
+      } catch {
+        // Corrupt or unreadable cached copy: drop from auto-cache and re-fetch fresh from Drive.
+        idb.deleteLru([track.fileId]).catch(() => {});
+      }
+    }
+  } else {
+    idb.deleteLru([track.fileId]).catch(() => {});
   }
-  const blob = await adapter.fetchAudio(track.fileId, signal);
+  const raw = await adapter.fetchAudio(track.fileId, signal);
+  const blob = await preparePlayableBlob(raw, blobOpts);
   art.request(track, { high: true, blob }).catch(() => {}); // the whole file is already here: read its cover for free
-  idb.putLru(track.fileId, blob).then(() => idb.lruInfo()).then((i) => { store.lruIds = new Set(i.ids); }).catch(() => {});
+  if (store.offline.has(track.fileId)) {
+    idb.putPinned(track.fileId, blob, srcInfo(track)).then(() => store.stale.delete(track.fileId)).catch(() => {});
+  } else {
+    idb.putLru(track.fileId, blob).then(() => idb.lruInfo()).then((i) => { store.lruIds = new Set(i.ids); }).catch(() => {});
+  }
   return blob;
 }
 

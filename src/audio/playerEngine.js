@@ -10,9 +10,9 @@ export const SLEEP_OPTIONS = [
 function shuffleArr(a) { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; }
 
 export class PlayerEngine extends EventTarget {
-  constructor({ getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onSessionListen, onDuration, artworkUrl, getArtwork, onError }) {
+  constructor({ getTrack, resolveBlob, isCached, protect, onPlay, onSkip, onListen, onSessionListen, onDuration, artworkUrl, getArtwork, onError }) {
     super();
-    Object.assign(this, { getTrack, resolveBlob, isCached, onPlay, onSkip, onListen, onSessionListen, onDuration, artworkUrl, getArtwork, onError });
+    Object.assign(this, { getTrack, resolveBlob, isCached, protect, onPlay, onSkip, onListen, onSessionListen, onDuration, artworkUrl, getArtwork, onError });
     // ONE persistent <audio> element for the whole app lifetime.
     const a = document.createElement('audio');
     a.id = 'dmp-audio'; a.preload = 'auto'; a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', '');
@@ -25,6 +25,7 @@ export class PlayerEngine extends EventTarget {
     this.loading = false; this.lastError = '';
     this.unlockUrl = null;
     this.prefetchTimer = null; this.aheadCtl = null; this.prefetchDelayMs = 6000;
+    this.loadGen = 0; this.currentRetries = 0; this.currentSource = ''; this.wantAutoplay = true; this.prefetchMaxAgeMs = 90000;
     this.bind();
     this.setupMediaSession();
   }
@@ -66,7 +67,13 @@ export class PlayerEngine extends EventTarget {
     a.addEventListener('pause', () => { this.setPlaybackState('paused'); this.commitListen(); this.emitChange(); });
     a.addEventListener('ended', () => this.onEnded());
     a.addEventListener('error', () => {
-      if (!this.current || a.src !== this.currentUrl) return;
+      if (!this.current || !this.currentUrl || a.src !== this.currentUrl) return;
+      const code = a.error ? a.error.code : 0;
+      if (code === 1) return; // MEDIA_ERR_ABORTED: superseded or interrupted load, not a broken song
+      if (this.currentRetries < 1) {
+        this.retryCurrent();
+        return;
+      }
       this.lastError = 'This song could not be played';
       this.onError && this.onError(this.lastError);
       this.emitChange();
@@ -186,46 +193,104 @@ export class PlayerEngine extends EventTarget {
     if (s.eventId && this.onSessionListen) this.onSessionListen(s.eventId, s.wall);
   }
 
-  loadIndex(i, reason = 'change', { autoplay = true, fromHistory = false } = {}) {
+  revokeSoon(url) {
+    if (!url) return;
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 2000);
+  }
+
+  loadIndex(i, reason = 'change', { autoplay = true, fromHistory = false, fresh = false } = {}) {
     if (i < 0 || i >= this.queue.length) return;
     this.finalize(reason);
     // Leaving a song for a different one puts it on the history stack. Going back through the stack does not.
     if (this.current && !fromHistory && this.current.id !== this.queue[i]) this.history = pushHistory(this.history, this.current.id);
     if (this.fetchCtl) this.fetchCtl.abort(); // cancel any in-flight stream fetch
+    const gen = ++this.loadGen;
     const ctl = new AbortController(); this.fetchCtl = ctl;
     const id = this.queue[i];
     this.index = i;
+    this.currentRetries = 0;
+    this.wantAutoplay = autoplay;
     this.prefetchSoon = reason === 'skip' || reason === 'change'; // after a skip or queue jump, line up the next song at once
     const track = this.getTrack(id);
     this.current = { id, session: new PlaySession(id, track ? track.durationSec : 0), lastTime: 0 };
     this.lastError = '';
     this.updateMetadata();
-    if (this.prefetched && this.prefetched.id === id) {
+    if (!fresh && this.prefetched && this.prefetched.id === id) {
       // Synchronous fast path: keeps background advance working when the screen is locked.
-      const url = this.prefetched.url; this.prefetched = null;
-      this.setSrc(url, autoplay);
+      // If the prefetched blob URL has been sitting around (e.g. long song or pause on iOS),
+      // mint a fresh blob URL synchronously from the kept in-memory Blob.
+      const pf = this.prefetched; this.prefetched = null;
+      let url = pf.url;
+      if (pf.blob && Date.now() - (pf.at || 0) > this.prefetchMaxAgeMs) {
+        this.revokeSoon(url);
+        url = URL.createObjectURL(pf.blob);
+      }
+      this.setSrc(url, autoplay, { source: 'prefetch' });
       return;
     }
+    if (this.prefetching && this.prefetching.id === id) {
+      this.prefetching.ctl.abort();
+      this.prefetching = null;
+    }
+    // Stop the outgoing song right away so its ended/error/timeupdate events cannot bleed into the new track.
+    const prevUrl = this.currentUrl;
+    this.currentUrl = null;
+    try { this.audio.pause(); } catch {}
+    if (prevUrl) this.revokeSoon(prevUrl);
     this.loading = true; this.emitChange();
-    this.resolveBlob(track || { fileId: id }, ctl.signal).then((blob) => {
-      if (ctl.signal.aborted) return;
-      this.setSrc(URL.createObjectURL(blob), autoplay);
+    const opts = fresh ? { fresh: true } : undefined;
+    this.resolveBlob(track || { fileId: id }, ctl.signal, opts).then((blob) => {
+      if (ctl.signal.aborted || gen !== this.loadGen) return;
+      this.setSrc(URL.createObjectURL(blob), autoplay, { source: fresh ? 'fresh' : 'cache' });
     }).catch((e) => {
-      if (ctl.signal.aborted || (e && e.name === 'AbortError')) return;
+      if (ctl.signal.aborted || (e && e.name === 'AbortError') || gen !== this.loadGen) return;
       this.loading = false; this.lastError = (e && e.message) || 'Could not load song';
       this.onError && this.onError(this.lastError, e);
       this.emitChange();
     });
   }
 
-  setSrc(url, autoplay) {
+  retryCurrent() {
+    if (!this.current) return;
+    this.currentRetries += 1;
+    const gen = this.loadGen;
+    const id = this.current.id;
+    const track = this.getTrack(id) || { fileId: id };
+    const autoplay = this.wantAutoplay;
+    if (this.fetchCtl) this.fetchCtl.abort();
+    const ctl = new AbortController(); this.fetchCtl = ctl;
     const old = this.currentUrl;
-    this.currentUrl = url; this.loading = false;
+    this.currentUrl = null;
+    try { this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); } catch {}
+    if (old) this.revokeSoon(old);
+    this.loading = true; this.lastError = '';
+    this.emitChange();
+    this.resolveBlob(track, ctl.signal, { fresh: true }).then((blob) => {
+      if (ctl.signal.aborted || gen !== this.loadGen || !this.current || this.current.id !== id) return;
+      this.setSrc(URL.createObjectURL(blob), autoplay, { source: 'fresh' });
+    }).catch((e) => {
+      if (ctl.signal.aborted || (e && e.name === 'AbortError') || gen !== this.loadGen) return;
+      this.loading = false;
+      this.lastError = (e && e.name === 'AuthRequiredError') ? (e.message || 'Reconnect Google Drive') : 'This song could not be played';
+      this.onError && this.onError(this.lastError, e);
+      this.emitChange();
+    });
+  }
+
+  setSrc(url, autoplay, { source = 'cache' } = {}) {
+    const old = this.currentUrl;
+    this.currentUrl = url; this.currentSource = source; this.loading = false;
     this.audio.src = url;
     this.audio.defaultPlaybackRate = this.rate; this.audio.playbackRate = this.rate;
-    if (old && old !== url) URL.revokeObjectURL(old);
-    if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
-    if (autoplay) { const p = this.audio.play(); if (p) p.catch((e) => { if (e && e.name !== 'AbortError') { this.lastError = 'Tap play to start'; this.emitChange(); } }); }
+    if (old && old !== url) this.revokeSoon(old);
+    if (this.unlockUrl) { this.revokeSoon(this.unlockUrl); this.unlockUrl = null; }
+    if (autoplay) {
+      const p = this.audio.play();
+      if (p) p.catch((e) => {
+        if (!e || e.name === 'AbortError') return;
+        if (e.name === 'NotAllowedError') { this.lastError = 'Tap play to start'; this.emitChange(); }
+      });
+    }
     this.emitChange();
     const soon = this.prefetchSoon; this.prefetchSoon = false;
     this.schedulePrefetch({ soon });
@@ -300,8 +365,8 @@ export class PlayerEngine extends EventTarget {
       if (ctl.signal.aborted) return;
       const ni2 = this.nextIndex();
       if (ni2 < 0 || this.queue[ni2] !== id) return; // the queue moved on while this was loading
-      if (this.prefetched) URL.revokeObjectURL(this.prefetched.url);
-      this.prefetched = { id, url: URL.createObjectURL(blob) };
+      if (this.prefetched) this.revokeSoon(this.prefetched.url);
+      this.prefetched = { id, blob, url: URL.createObjectURL(blob), at: Date.now() };
     }).catch(() => {}).finally(() => { if (this.prefetching && this.prefetching.ctl === ctl) this.prefetching = null; });
     this.prefetching = { id, ctl, promise };
     return promise;
@@ -321,7 +386,7 @@ export class PlayerEngine extends EventTarget {
   }
 
   onEnded() {
-    if (!this.current) return;
+    if (!this.current || !this.currentUrl || this.audio.src !== this.currentUrl) return;
     if (this.sleep === 'track') { this.finalize('ended'); this.sleep = 'off'; this.emitChange(); return; }
     if (this.repeat === 'one') {
       this.finalize('ended');
@@ -338,9 +403,15 @@ export class PlayerEngine extends EventTarget {
   // ---------- transport ----------
   play() {
     if (!this.current) return;
-    if (!this.currentUrl) { this.loadIndex(this.index, 'change'); return; }
+    if (!this.currentUrl || this.audio.error || (this.lastError && this.lastError !== 'Tap play to start')) {
+      this.loadIndex(this.index, 'change', { autoplay: true, fromHistory: true, fresh: !!this.audio.error });
+      return;
+    }
+    if (this.lastError === 'Tap play to start') { this.lastError = ''; this.emitChange(); }
     if (this.audio.ended) this.audio.currentTime = 0;
-    this.audio.play().catch(() => {});
+    this.audio.play().catch((e) => {
+      if (e && e.name === 'NotAllowedError') { this.lastError = 'Tap play to start'; this.emitChange(); }
+    });
   }
   pause() { this.audio.pause(); }
   toggle() { this.isPlaying ? this.pause() : this.play(); }
