@@ -1,1 +1,1 @@
-{"version":"2.11.1","build":"4181f4f84eae","buildTime":"2026-12-18T21:15:51.140Z","minSafeVersion":"0.0.0","notes":["Suno songs whose file records no model version now show \"Suno (version not recorded)\" instead of \"Suno unknown\", in the list, Now Playing and the Models picker."]}
+{"version":"2.11.1","build":"dab7816f6b7c","buildTime":"2026-12-20T07:08:37.874Z","minSafeVersion":"0.0.0","notes":["Suno songs whose file records no model version now show \"Suno (version not recorded)\" instead of \"Suno unknown\", in the list, Now Playing and the Models picker."]}
