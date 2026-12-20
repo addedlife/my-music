@@ -111,7 +111,10 @@ export class EditManager extends EventTarget {
     const blob = new Blob([out], { type: 'audio/mpeg' });
     const pinned = (await idb.pinnedIds()).includes(e.fileId);
     const md5 = (r && r.md5Checksum) || '', mod = (r && r.modifiedTime) || '';
-    if (this.store.driveInfo) this.store.driveInfo.set(e.fileId, { size: Number(r && r.size) || out.length, modifiedTime: mod, md5 });
+    if (this.store.driveInfo) {
+      const prev = this.store.driveInfo.get(e.fileId) || {};
+      this.store.driveInfo.set(e.fileId, { size: Number(r && r.size) || out.length, modifiedTime: mod, md5, createdTime: prev.createdTime || '' });
+    }
     if (pinned) await idb.putPinned(e.fileId, blob, { srcSize: Number(r && r.size) || out.length, srcMod: mod, srcMd5: md5 }).catch(() => {});
     else if (await idb.hasCached(e.fileId)) await idb.putLru(e.fileId, blob).catch(() => {});
     await this.updateIndex(e.fileId, changes, Number(r && r.size) || out.length);

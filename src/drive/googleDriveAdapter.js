@@ -33,6 +33,34 @@ export function loadGis() {
 
 const q = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
+// Read a Drive media response, reporting bytes as they arrive so download progress can move mid-file.
+async function readAudioBlob(res, onProgress, signal) {
+  const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+  const total = Number(res.headers && res.headers.get && res.headers.get('content-length')) || 0;
+  if (onProgress && res.body && typeof res.body.getReader === 'function') {
+    const rd = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    try {
+      for (;;) {
+        if (signal && signal.aborted) { try { await rd.cancel(); } catch {} throw new DOMException('Aborted', 'AbortError'); }
+        const { done, value } = await rd.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength || value.length || 0;
+        try { onProgress({ received, total: total || received }); } catch {}
+      }
+    } catch (e) {
+      try { await rd.cancel(); } catch {}
+      throw e;
+    }
+    return new Blob(chunks, { type: ct });
+  }
+  const buf = await res.arrayBuffer();
+  if (onProgress) try { onProgress({ received: buf.byteLength, total: buf.byteLength }); } catch {}
+  return new Blob([buf], { type: ct });
+}
+
 export class GoogleDriveAdapter extends EventTarget {
   constructor({ clientId = '', folderId = '' } = {}) {
     super();
@@ -249,14 +277,14 @@ export class GoogleDriveAdapter extends EventTarget {
     const bust = cacheBust ? '&cb=' + Date.now() : '';
     return this.json(API + '/files/' + encodeURIComponent(id) + '?alt=media' + bust, { cache: 'no-store' }, { signal });
   }
-  async fetchAudio(fileId, signal) {
+  async fetchAudio(fileId, signal, opts = {}) {
+    const onProgress = opts && opts.onProgress;
     const retries = 2;
     for (let attempt = 0; ; attempt++) {
       const res = await this.request(API + '/files/' + encodeURIComponent(fileId) + '?alt=media', {}, { signal, retries: 3 });
       try {
-        const buf = await res.arrayBuffer();
-        const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
-        return await preparePlayableBlob(new Blob([buf], { type: ct }));
+        const blob = await readAudioBlob(res, onProgress, signal);
+        return await preparePlayableBlob(blob, { filename: (opts && opts.filename) || '', allowSmall: !!(opts && opts.allowSmall) });
       } catch (e) {
         if ((signal && signal.aborted) || (e && (e.name === 'AbortError' || e.name === 'AuthRequiredError'))) throw e;
         if (attempt < retries && (typeof navigator === 'undefined' || navigator.onLine !== false)) {

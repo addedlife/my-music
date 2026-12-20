@@ -24,6 +24,8 @@ describe('Library pull-to-refresh reloads library-extra.json', () => {
       async downloadJson() { return { tracks: [{ fileId: 'idx1', title: 'Index one' }] }; },
       async getExtraMeta(opts) { this.metaCalls.push(opts || null); return { id: 'extra', modifiedTime: this.modifiedTime, md5Checksum: 'm-' + this.modifiedTime }; },
       async readExtra(id, opts) { this.readCalls.push({ id, opts: opts || null }); return JSON.parse(JSON.stringify(this.data)); },
+      driveListed: 0,
+      async listMp3Files() { this.driveListed++; return [{ id: 'new1', name: 'new1.mp3', size: 10, createdTime: '2026-12-20T17:00:00.000Z', modifiedTime: '2026-12-20T17:00:00.000Z', md5Checksum: 'n1' }]; },
       async ensureAuth() { return true; },
     };
     const sync = new SyncManager({ adapter: ad, store });
@@ -44,5 +46,7 @@ describe('Library pull-to-refresh reloads library-extra.json', () => {
     expect(ad.metaCalls.some((c) => c && c.fresh)).toBe(true);
     expect(ad.readCalls.some((c) => c.opts && c.opts.cacheBust)).toBe(true);
     expect(store.byId.has('new1')).toBe(true);
+    expect(ad.driveListed).toBeGreaterThan(0);
+    expect(store.driveInfo.get('new1').createdTime).toBe('2026-12-20T17:00:00.000Z');
   });
 });

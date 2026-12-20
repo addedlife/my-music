@@ -41,6 +41,8 @@ test('@phone edit song info from the row menu writes the MP3 tag and the index (
   expect(r.entry.album).toBeUndefined(); // untouched fields are not written
   // survives a reload (index came back from "Drive")
   await page.reload();
+  await expect(page.getByTestId('track-row').first()).toBeVisible();
+  await page.getByTestId('search-input').fill('Harbor Lights (Live)'); // virtual list: bring the renamed row into view
   await expect(page.getByTestId('track-row').filter({ hasText: 'Harbor Lights (Live)' })).toHaveCount(1);
 });
 

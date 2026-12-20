@@ -1,6 +1,6 @@
 import { icon } from './icons.js';
 import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, modal, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
-import { VirtualList, trackRowHtml, bindRowActions, ROW_H } from './trackList.js';
+import { VirtualList, trackRowHtml, bindRowActions, currentRowH } from './trackList.js';
 import { createIndexRail } from './indexRail.js';
 import { escapeHtml, formatLongDuration, formatDuration, shortModel, rowSource, SOURCE_FILTERS } from '../utils/normalize.js';
 import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, selectedModels, toggleModel, SMART_VIEWS, smartViewTracks, styleKeywords } from '../library/query.js';
@@ -31,7 +31,7 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
   let items = [];
   const vl = new VirtualList({ scroller, host, renderRow: (t, i) => trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length, showJustAdded }) });
   bindRowActions(host, ctx, () => items, { onRemove, onMove });
-  const az = rail ? createIndexRail({ root, scroller, host, rowHeight: ROW_H, getItems: () => items, isActive: () => true, mode: rail.mode, labelFor: rail.label }) : null;
+  const az = rail ? createIndexRail({ root, scroller, host, rowHeight: currentRowH(), getItems: () => items, isActive: () => true, mode: rail.mode, labelFor: rail.label }) : null;
   const update = () => {
     items = getTracks();
     vl.setItems(items);
@@ -346,7 +346,8 @@ export function offlineView(ctx, root) {
     const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
     const conn = ad.kind === 'mock' ? '<span class="dot ok"></span>Demo library (no Google account)' : !ad.isConfigured() ? '<span class="dot"></span>Not set up' : ad.hasValidToken() ? '<span class="dot ok"></span>Connected to Google Drive' : '<span class="dot warn"></span>Signed out — your library still works offline';
     const syncLabel = { idle: 'Not synced yet', ok: 'Up to date', syncing: sync.message || 'Syncing…', error: 'Error: ' + sync.message, auth: 'Reconnect to sync', offline: 'Offline — will sync later' }[sync.state] || '';
-    const dlPct = prog.total ? ((prog.done + prog.failed) / prog.total) * 100 : 0;
+    const dlPct = prog.total ? (prog.fraction != null ? prog.fraction : ((prog.done + prog.failed) / prog.total)) * 100 : 0;
+    const dlBytes = prog.running && (prog.bytesReceived || prog.bytesTotal) ? ' · ' + fmtBytes(prog.bytesReceived || 0) + (prog.bytesTotal ? ' / ' + fmtBytes(prog.bytesTotal) : '') : '';
     const html = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Settings</h1></div></header><div class="o-grid">' +
       '<section class="panel"><h2 class="sec-h">' + icon('cloud', 18) + 'Google Drive</h2><p class="conn" data-testid="conn-status">' + conn + '</p><div class="row-btns">' +
         (ad.kind !== 'mock' && ad.isConfigured() && !ad.hasValidToken() ? '<button class="btn primary sm" data-o="connect" data-testid="connect">Connect Google Drive</button>' : '') +
@@ -356,7 +357,7 @@ export function offlineView(ctx, root) {
       thumbsPanel(ctx) +
       '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays & playlists sync through player-state.json in your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
       '<section class="panel span2"><h2 class="sec-h">' + icon('download', 18) + 'Downloads</h2><p class="muted"><b data-testid="offline-count">' + ctx.store.offline.size + '</b> of ' + ctx.store.tracks.length + ' songs saved on this device (' + fmtBytes(pinnedBytes) + ').</p>' +
-        '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
+        '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + dlBytes + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
         '<div class="row-btns"><button class="btn primary sm" data-o="dl-all" data-testid="dl-all">Download All</button><button class="btn tonal sm" data-o="dl-filtered" data-testid="dl-filtered">Download Library View (' + ctx.actions.currentFilteredIds().length + ')</button><button class="btn tonal sm" data-o="dl-top" data-testid="dl-top">Download Top Rated</button>' + (prog.running ? '<button class="btn ghost sm" data-o="dl-cancel" data-testid="dl-cancel">Cancel</button>' : '') + '<button class="btn danger-ghost sm" data-o="dl-clear" data-testid="dl-clear">Remove All Downloads</button></div>' +
         '<p class="muted small" data-testid="dl-filtered-note">Library View uses the search and filters set on the Library tab: <b>' + escapeHtml(ctx.actions.filterSummary()) + '</b></p></section>' +
       '<section class="panel"><h2 class="sec-h">Storage</h2><div class="meter" data-testid="storage-meter"><i style="width:' + pct.toFixed(1) + '%"></i></div><p class="muted small">' + fmtBytes(est.usage) + ' used of ' + fmtBytes(est.quota) + ' available to this app' + (persisted ? ' · protected from cleanup' : '') + '</p>' + (persisted ? '' : '<div class="row-btns"><button class="btn tonal sm" data-o="persist">Keep downloads safe</button></div>') + '</section>' +

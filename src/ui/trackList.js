@@ -2,13 +2,17 @@ import { icon } from './icons.js';
 import { artHtml, starsHtml } from './components.js';
 import { makeDoubleTap } from './doubleTap.js';
 import { escapeHtml, rowSource } from '../utils/normalize.js';
-import { isJustAdded, extraIdSet } from '../library/justAdded.js';
+import { isJustAdded, extraIdSet, trackAddedAt, formatUploadedAgo } from '../library/justAdded.js';
 
 export const ROW_H = 64;
+export const ROW_H_NARROW = 80;
+export function currentRowH() {
+  return typeof window !== 'undefined' && window.innerWidth <= 640 ? ROW_H_NARROW : ROW_H;
+}
 
 // Windowed list: only the visible rows (+overscan) are in the DOM, so 700+ rows stay 60fps.
 export class VirtualList {
-  constructor({ scroller, host, rowHeight = ROW_H, renderRow, overscan = 8 }) {
+  constructor({ scroller, host, rowHeight = currentRowH(), renderRow, overscan = 8 }) {
     Object.assign(this, { scroller, host, rowHeight, renderRow, overscan });
     this.items = []; this.range = [-1, -1];
     host.classList.add('vlist');
@@ -18,16 +22,37 @@ export class VirtualList {
     scroller.addEventListener('scroll', this.onScroll, { passive: true });
     this.ro = new ResizeObserver(() => this.render(true)); this.ro.observe(scroller);
   }
-  setItems(items) { this.items = items; this.host.style.height = items.length * this.rowHeight + 'px'; this.render(true); }
-  refresh() { this.render(true); }
+  syncRowHeight() {
+    const next = currentRowH();
+    if (next !== this.rowHeight) { this.rowHeight = next; this.range = [-1, -1]; }
+    this.host.style.height = this.items.length * this.rowHeight + 'px';
+  }
+  setItems(items) { this.items = items; this.syncRowHeight(); this.render(true); }
+  refresh() { this.syncRowHeight(); this.render(true); }
   render(force = false) {
+    this.syncRowHeight();
     const st = this.scroller.scrollTop - this.host.offsetTop;
     const h = this.scroller.clientHeight || 800;
     const n = this.items.length;
     const start = Math.max(0, Math.floor(st / this.rowHeight) - this.overscan);
     const end = Math.min(n, Math.ceil((st + h) / this.rowHeight) + this.overscan);
     if (!force && start === this.range[0] && end === this.range[1]) return;
+    const sameWindow = force && start === this.range[0] && end === this.range[1] && this.inner.childElementCount === (end - start);
     this.range = [start, end];
+    if (sameWindow) {
+      for (let i = start; i < end; i++) {
+        const vrow = this.inner.children[i - start];
+        const html = this.renderRow(this.items[i], i);
+        const cur = vrow.firstElementChild;
+        const next = document.createElement('div'); next.innerHTML = html;
+        const row = next.firstElementChild;
+        if (cur && row && cur.dataset.id === row.dataset.id) {
+          cur.className = row.className;
+          cur.innerHTML = row.innerHTML;
+        } else vrow.innerHTML = html;
+      }
+      return;
+    }
     let html = '';
     for (let i = start; i < end; i++) html += '<div class="vrow" style="transform:translateY(' + i * this.rowHeight + 'px)" data-index="' + i + '">' + this.renderRow(this.items[i], i) + '</div>';
     this.inner.innerHTML = html;
@@ -41,22 +66,27 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   const playing = isCur && ctx.engine.isPlaying;
   const off = ctx.store.offline.has(t.fileId);
   const dling = ctx.store.downloading.has(t.fileId);
-  const justAdded = showJustAdded && isJustAdded(t, { extraIds: extraIdSet(ctx.store.extraTracks), played: st.plays > 0 });
-  const sub = [rowSource(t.model), t.archive].filter(Boolean).map(escapeHtml).join(' · ');
+  const justAdded = showJustAdded && isJustAdded(t, { extraIds: extraIdSet(ctx.store.extraTracks), played: st.plays > 0, driveInfo: ctx.store.driveInfo });
+  const uploaded = formatUploadedAgo(trackAddedAt(t, ctx.store.driveInfo));
+  const source = escapeHtml(rowSource(t.model) || '');
+  const archive = escapeHtml(t.archive || '');
+  const sub = (source || '') + (archive ? '<span class="row-arch">' + (source ? ' · ' : '') + archive + '</span>' : '');
+  const uploadedHtml = uploaded ? '<span class="row-up" data-testid="uploaded-ago">' + escapeHtml(uploaded) + '</span>' : '';
+  const subHtml = (main) => '<div class="row-sub">' + (main ? '<span class="row-sub-main">' + main + '</span>' : '') + uploadedHtml + '</div>';
   const dl = off ? '<button class="ic dl on" data-act="dl" aria-label="Downloaded — remove" title="Saved offline" data-testid="row-offline">' + icon('offline', 20) + '</button>'
     : dling ? '<button class="ic dl busy" data-act="dl" aria-label="Downloading">' + '<span class="spinner"></span></button>'
     : '<button class="ic dl" data-act="dl" aria-label="Download for offline" data-testid="row-download">' + icon('download', 19) + '</button>';
   if (editing) {
     // Edit mode (playlists): just reorder + remove, nothing else to mis-tap.
     return '<div class="row editing" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' + artHtml(t, 'sm') +
-      '<div class="row-meta"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + '</div></div>' +
+      '<div class="row-meta"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub) + '</div>' +
       '<button class="ic" data-act="up" aria-label="Move up" data-testid="row-up"' + (index === 0 ? ' disabled' : '') + '>' + icon('arrowUp', 19) + '</button>' +
       '<button class="ic" data-act="down" aria-label="Move down" data-testid="row-down"' + (index >= total - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 19) + '</button>' +
       '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
   }
   return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
-    '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + (st.plays ? ' · <span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '') + '</div></div>' +
+    '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub + (st.plays ? (sub ? ' · ' : '') + '<span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '')) + '</div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
     dl +

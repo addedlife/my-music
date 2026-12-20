@@ -34,7 +34,7 @@ const sync = new SyncManager({ adapter, store });
 art.attach({ adapter, getTrack: (id) => store.byId.get(id), getInfo: (id) => store.driveInfo.get(id), concurrency: 3 });
 const thumbs = new DriveThumbnails({ adapter, art, tracks: () => store.tracks, gapMs: DEMO ? 20 : 350 });
 const edits = new EditManager({ adapter, store, onExtraChanged: () => sync.pushExtra() });
-const downloads = new DownloadManager({ adapter, store, concurrency: 3, onBlob: (t, blob) => art.request(t, { high: false, blob }).catch(() => {}) });
+const downloads = new DownloadManager({ adapter, store, concurrency: 6, onBlob: (t, blob) => art.request(t, { high: false, blob }).catch(() => {}) });
 
 const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Settings', 'gear']];
 
@@ -365,7 +365,7 @@ async function boot() {
 
   store.on('library', () => { ctx.view && ctx.view.onLibrary && ctx.view.onLibrary(); recomputeStaleSoon(); });
   // Drive says some MP3s changed in place (new cover or new audio, same file id): forget their cached cover and auto-cached copy, read the new cover
-  store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); thumbs.recheck(ids); } else thumbs.schedule(3000); recomputeStaleSoon(); });
+  store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); thumbs.recheck(ids); } else thumbs.schedule(3000); recomputeStaleSoon(); if (ctx.view && ctx.view.refreshRows) ctx.view.refreshRows(); });
   window.addEventListener('online', () => { A.ensureDrive().then((ok) => { if (ok) sync.fullSync().catch(() => {}); }); });
   let stT; store.on('state', () => { clearTimeout(stT); stT = setTimeout(() => ctx.view && ctx.view.onState && ctx.view.onState(), 30); });
   store.on('offline', () => ctx.view && ctx.view.onOffline && ctx.view.onOffline());

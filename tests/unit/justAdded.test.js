@@ -1,14 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { parseTrackTime, trackAddedAt, isJustAdded, extraIdSet, JUST_ADDED_MS } from '../../src/library/justAdded.js';
+import { parseTrackTime, trackAddedAt, isJustAdded, extraIdSet, formatUploadedAgo, JUST_ADDED_MS } from '../../src/library/justAdded.js';
 
 const NOW = Date.parse('2026-12-20T18:00:00');
 
-describe('just-added timestamps from library-extra.json', () => {
-  it('reads explicit addedAt, then createdTime, then created', () => {
+describe('just-added timestamps from Drive upload time', () => {
+  it('reads explicit upload fields, then Drive createdTime, and ignores Suno created', () => {
+    expect(trackAddedAt({ uploadedAt: '2026-12-20T16:30:00Z' })).toBe(Date.parse('2026-12-20T16:30:00Z'));
     expect(trackAddedAt({ addedAt: '2026-12-20T16:00:00Z' })).toBe(Date.parse('2026-12-20T16:00:00Z'));
     expect(trackAddedAt({ createdTime: '2026-12-20T15:00:00.000Z' })).toBe(Date.parse('2026-12-20T15:00:00.000Z'));
-    const local = trackAddedAt({ created: '2026-12-20 14:30' });
-    expect(local).toBe(new Date(2026, 11, 20, 14, 30).getTime());
+    const driveInfo = new Map([['song-1', { createdTime: '2026-12-20T17:10:00.000Z' }]]);
+    expect(trackAddedAt({ fileId: 'song-1', created: '2026-11-01 07:25' }, driveInfo)).toBe(Date.parse('2026-12-20T17:10:00.000Z'));
+    expect(trackAddedAt({ created: '2026-12-20 14:30' })).toBe(0);
   });
 
   it('treats missing, blank and date-only values as unknown', () => {
@@ -19,15 +21,16 @@ describe('just-added timestamps from library-extra.json', () => {
     expect(trackAddedAt({ created: '2026-12-20' })).toBe(0);
   });
 
-  it('marks extra songs added within five hours and leaves older or undated songs unmarked', () => {
+  it('marks extra songs uploaded within five hours even when Suno created is months old', () => {
     const extraIds = extraIdSet([{ fileId: 'fresh' }, { fileId: 'old' }, { fileId: 'bare' }, { fileId: 'indexish' }]);
-    const fresh = { fileId: 'fresh', addedAt: new Date(NOW - 2 * 3600e3).toISOString() };
-    const edge = { fileId: 'fresh', created: new Date(NOW - JUST_ADDED_MS + 60e3).toISOString() };
+    const driveInfo = new Map([['fresh', { createdTime: new Date(NOW - 40 * 60e3).toISOString() }]]);
+    const fresh = { fileId: 'fresh', created: '2026-11-01 07:25' };
+    const added = { fileId: 'fresh', addedAt: new Date(NOW - 2 * 3600e3).toISOString() };
     const stale = { fileId: 'old', addedAt: new Date(NOW - 7 * 3600e3).toISOString() };
     const week = { fileId: 'old', created: new Date(NOW - 7 * 24 * 3600e3).toISOString() };
     const bare = { fileId: 'bare', title: 'Old extra' };
-    expect(isJustAdded(fresh, { now: NOW, extraIds })).toBe(true);
-    expect(isJustAdded(edge, { now: NOW, extraIds })).toBe(true);
+    expect(isJustAdded(fresh, { now: NOW, extraIds, driveInfo })).toBe(true);
+    expect(isJustAdded(added, { now: NOW, extraIds })).toBe(true);
     expect(isJustAdded(stale, { now: NOW, extraIds })).toBe(false);
     expect(isJustAdded(week, { now: NOW, extraIds })).toBe(false);
     expect(isJustAdded(bare, { now: NOW, extraIds })).toBe(false);
@@ -39,5 +42,16 @@ describe('just-added timestamps from library-extra.json', () => {
     const fresh = { fileId: 'fresh', addedAt: new Date(NOW - 30 * 60e3).toISOString() };
     expect(isJustAdded(fresh, { now: NOW, extraIds, played: false })).toBe(true);
     expect(isJustAdded(fresh, { now: NOW, extraIds, played: true })).toBe(false);
+  });
+});
+
+describe('uploaded-ago labels', () => {
+  it('formats compact relative upload times', () => {
+    expect(formatUploadedAgo(NOW - 10e3, NOW)).toBe('uploaded just now');
+    expect(formatUploadedAgo(NOW - 5 * 60e3, NOW)).toBe('uploaded 5m ago');
+    expect(formatUploadedAgo(NOW - 3 * 3600e3, NOW)).toBe('uploaded 3h ago');
+    expect(formatUploadedAgo(NOW - 2 * 86400e3, NOW)).toBe('uploaded 2d ago');
+    expect(formatUploadedAgo(0, NOW)).toBe('');
+    expect(formatUploadedAgo(null, NOW)).toBe('');
   });
 });

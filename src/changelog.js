@@ -6,6 +6,14 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.13.0',
+    notes: [
+      'Just-added dots use the Drive upload time, so newly exported songs get the orange mark even when the Suno created date is older.',
+      'Track rows show a tiny uploaded 5m ago label from the Drive upload time, omitted when that time is unknown.',
+      'Offline downloads run up to six songs at once, and the progress bar moves as bytes arrive.',
+    ],
+  },
+  {
     version: '2.12.0',
     notes: [
       'Pull down on Library to refresh. Newly exported songs appear at once, with a small dot for five hours or until played.',
