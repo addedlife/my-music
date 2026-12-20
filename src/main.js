@@ -252,12 +252,29 @@ A.saveEdit = async (id, changes, access) => {
   if (access) await access;
   editToast(await edits.process());
 };
+A.ensureDrive = async () => {
+  if (adapter.hasValidToken()) return true;
+  if (adapter.restoreSession) {
+    try { if (await adapter.restoreSession()) return true; } catch {}
+  }
+  return adapter.hasValidToken();
+};
+A.refreshLibrary = async () => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) { toast('You are offline. Connect to refresh the library.', { kind: 'err' }); return; }
+  if (!(await A.ensureDrive())) { toast('Reconnect Google Drive to refresh the library', { action: 'Reconnect', onAction: () => A.connect(), timeout: 6000 }); return; }
+  try {
+    await sync.refreshLibrary();
+  } catch (e) {
+    if (e && e.name === 'AuthRequiredError') toast('Reconnect Google Drive to refresh the library', { action: 'Reconnect', onAction: () => A.connect(), timeout: 6000 });
+    else toast((e && e.message) || 'Could not refresh the library', { kind: 'err' });
+  }
+};
 A.syncNow = async () => {
-  if (!adapter.hasValidToken()) { A.connect(); return; }
+  if (!(await A.ensureDrive())) { A.connect(); return; }
   try { await sync.syncNow(); toast('Synced'); } catch (e) { toast(e.message || 'Sync failed', { kind: 'err' }); }
 };
 A.syncNewFiles = async () => {
-  if (!adapter.hasValidToken()) { A.connect(); return; }
+  if (!(await A.ensureDrive())) { A.connect(); return; }
   try { const n = await sync.syncNewFiles(); toast(n ? 'Added ' + n + ' new song' + (n === 1 ? '' : 's') : 'No new files found'); } catch (e) { toast(e.message || 'Failed', { kind: 'err' }); }
 };
 A.exportState = () => {
@@ -308,7 +325,7 @@ function renderView() {
 
 function renderBanner() {
   const b = $('#banner');
-  const need = !DEMO && adapter.isConfigured() && !adapter.hasValidToken();
+  const need = !DEMO && adapter.isConfigured() && !adapter.hasValidToken() && !adapter.authRestoring;
   b.innerHTML = need ? '<div class="banner" data-testid="reconnect-banner"><span>' + icon('cloud', 18) + 'Offline mode — downloaded songs still play.</span><button class="btn primary sm" data-testid="reconnect">Reconnect Google Drive</button><button class="ic" data-x aria-label="Dismiss">' + icon('x', 16) + '</button></div>' : '';
   if (need) { b.querySelector('[data-testid="reconnect"]').onclick = () => A.connect(); b.querySelector('[data-x]').onclick = () => { b.innerHTML = ''; }; }
 }
@@ -342,13 +359,14 @@ async function boot() {
   });
   mountPlayer(ctx);
   renderView();
+  if (!DEMO && adapter.isConfigured() && !adapter.hasValidToken() && adapter.consented && adapter.consented()) adapter.authRestoring = true;
   renderBanner();
   ctx.buglog = mountBuglog({ ctx, adapter, version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '', demo: DEMO });
 
   store.on('library', () => { ctx.view && ctx.view.onLibrary && ctx.view.onLibrary(); recomputeStaleSoon(); });
   // Drive says some MP3s changed in place (new cover or new audio, same file id): forget their cached cover and auto-cached copy, read the new cover
   store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); thumbs.recheck(ids); } else thumbs.schedule(3000); recomputeStaleSoon(); });
-  window.addEventListener('online', () => { if (adapter.hasValidToken()) sync.fullSync().catch(() => {}); });
+  window.addEventListener('online', () => { A.ensureDrive().then((ok) => { if (ok) sync.fullSync().catch(() => {}); }); });
   let stT; store.on('state', () => { clearTimeout(stT); stT = setTimeout(() => ctx.view && ctx.view.onState && ctx.view.onState(), 30); });
   store.on('offline', () => ctx.view && ctx.view.onOffline && ctx.view.onOffline());
   store.on('dirty', () => sync.schedulePush(DEMO ? 800 : 4000));
@@ -363,18 +381,28 @@ async function boot() {
   art.observe();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') store.flush();
-    else if (!DEMO && adapter.hasValidToken() && Date.now() - (sync.status.lastSyncAt || 0) > 5 * 60000) sync.fullSync().catch(() => {}); // pick up a regenerated library index / replaced files
+    else if (!DEMO) A.ensureDrive().then((ok) => { if (ok && Date.now() - (sync.status.lastSyncAt || 0) > 5 * 60000) sync.fullSync().catch(() => {}); }); // pick up a regenerated library index / replaced files
   });
 
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
   adapter.preload();
-  if (adapter.hasValidToken()) sync.fullSync().then(() => edits.pending() && edits.process()).catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
+  const startDrive = async () => {
+    if (!DEMO && adapter.restoreSession) {
+      adapter.authRestoring = !adapter.hasValidToken();
+      renderBanner();
+      try { await adapter.restoreSession(); } catch {}
+      adapter.authRestoring = false;
+      renderBanner();
+    }
+    if (adapter.hasValidToken()) sync.fullSync().then(() => edits.pending() && edits.process()).catch((e) => { if (e.name !== 'AuthRequiredError') toast(e.message, { kind: 'err' }); });
+  };
+  startDrive();
 
   // Live library refresh: while the app is open, online and signed in, check library-extra.json about
   // once a minute (only its md5/modifiedTime unless it changed), so new Suno songs show up as they land.
   if (!DEMO) setInterval(() => {
-    if (document.visibilityState !== 'visible' || navigator.onLine === false || !adapter.hasValidToken() || sync.busy) return;
-    sync.refreshExtraIfChanged().catch(() => {});
+    if (document.visibilityState !== 'visible' || navigator.onLine === false || sync.busy) return;
+    A.ensureDrive().then((ok) => { if (ok) sync.refreshExtraIfChanged().catch(() => {}); });
   }, 60000);
   ctx.art = art; ctx.thumbs = thumbs;
   if (adapter.hasValidToken() && thumbs.allowed()) thumbs.schedule(4000);
