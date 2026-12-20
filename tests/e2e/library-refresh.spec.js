@@ -8,7 +8,9 @@ async function boot(page) {
 
 async function pullLibrary(page) {
   const row = page.getByTestId('track-row').first();
-  const box = await row.boundingBox();
+  await expect(row).toBeVisible();
+  let box = await row.boundingBox();
+  await expect.poll(async () => { box = await row.boundingBox(); return box && box.width; }).toBeGreaterThan(0);
   const x = box.x + Math.min(80, box.width / 2);
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);

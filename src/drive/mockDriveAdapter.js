@@ -85,6 +85,7 @@ export function demoMp3(track, { png: pngBytes, noCover } = {}) {
 
 const STATE_KEY = 'dmp-mock-drive:player-state';
 const EXTRA_KEY = 'dmp-mock-drive:library-extra';
+const INDEX_KEY = 'dmp-mock-drive:index';
 
 export class MockDriveAdapter extends EventTarget {
   constructor({ latency = 40, real = false } = {}) {
@@ -92,10 +93,14 @@ export class MockDriveAdapter extends EventTarget {
     this.real = real; // ?demo=real: local-only fixture mode; index + audio are fetched from ./__real__/ (never shipped)
     this.kind = 'mock'; this.latency = latency; this.cache = new Map();
     this.index = { version: 1, generatedAt: '2026-01-01T00:00:00Z', tracks: mockTracks() };
+    try {
+      const saved = JSON.parse(localStorage.getItem(INDEX_KEY) || 'null');
+      if (saved && saved.index && Array.isArray(saved.index.tracks)) { this.index = saved.index; this.version = Number(saved.version) || 1; }
+    } catch {}
     // edit simulation: files = uploaded bytes per fileId; editAccess false until "allowed" when ?noedit=1
     this.files = new Map(); this.uploads = []; this.indexWrites = 0;
     this.editAccess = !(typeof location !== 'undefined' && /[?&]noedit=1/.test(location.search)); this.denyEdit = false; this.failNext = 0;
-    this.version = 1; this.modified = new Map(); this.rev = new Map(); this.coverOverride = new Map();
+    this.version = this.version || 1; this.modified = new Map(); this.rev = new Map(); this.coverOverride = new Map(); this.created = new Map();
     this.trashed = []; this.trashFailNext = 0;
   }
   // test hook: pretend the file was replaced in place on Drive (same fileId, new size + modifiedTime) and the index was regenerated
@@ -141,6 +146,7 @@ export class MockDriveAdapter extends EventTarget {
     if (this.trashFailNext > 0) { this.trashFailNext--; throw new Error('Network error (demo)'); }
     if (!this.trashed.includes(fileId)) this.trashed.push(fileId);
     this.index = { ...this.index, tracks: this.index.tracks.filter((t) => t.fileId !== fileId) };
+    this.persistIndex();
     this.cache.delete(fileId); this.files.delete(fileId);
     if (this.thumbs) this.thumbs.delete(fileId);
     return { id: fileId, trashed: true };
@@ -148,6 +154,7 @@ export class MockDriveAdapter extends EventTarget {
   async writeIndex(id, obj) {
     await abortableSleep(this.latency);
     this.index = JSON.parse(JSON.stringify(obj)); this.indexWrites++; this.version++;
+    this.persistIndex();
     return { id, md5Checksum: 'mock-v' + this.version, modifiedTime: '2026-01-01T00:00:00.000Z' };
   }
   // demo Drive thumbnails: fileId -> { hash, mimeType, bytes, writes }
@@ -167,24 +174,36 @@ export class MockDriveAdapter extends EventTarget {
     return { id: fileId, appProperties: { mmThumb: hash } };
   }
 
+  persistIndex() {
+    try { localStorage.setItem(INDEX_KEY, JSON.stringify({ version: this.version, index: this.index })); } catch {}
+  }
   async downloadJson() {
     await abortableSleep(this.latency);
     if (this.real) { const r = await fetch('./__real__/index.json'); if (!r.ok) throw new Error('fixture index missing'); this.index = await r.json(); }
     return JSON.parse(JSON.stringify(this.index));
   }
-  async fetchAudio(fileId, signal) {
-    await abortableSleep(this.latency, signal);
+  async fetchAudio(fileId, signal, opts = {}) {
+    const onProgress = opts && opts.onProgress;
+    const steps = onProgress ? 4 : 1;
+    for (let i = 1; i <= steps; i++) {
+      await abortableSleep(this.latency / steps, signal);
+      if (onProgress) try { onProgress({ received: i, total: steps }); } catch {}
+    }
     if (this.real) {
       const t = this.index.tracks.find((x) => x.fileId === fileId);
       const r = await fetch('./__real__/audio/' + encodeURIComponent(t ? t.filename : fileId), { signal });
       if (!r.ok) throw new Error('Could not load song (' + r.status + ')');
-      return r.blob();
+      const blob = await r.blob();
+      if (onProgress) try { onProgress({ received: blob.size, total: blob.size }); } catch {}
+      return blob;
     }
     if (!this.cache.has(fileId)) {
       const n = parseInt(String(fileId).replace(/\D/g, ''), 10) || 1;
       this.cache.set(fileId, makeToneWav({ seconds: 1.5, freq: 330 + (n % 12) * 22 }));
     }
-    return this.cache.get(fileId);
+    const blob = this.cache.get(fileId);
+    if (onProgress) try { onProgress({ received: blob.size, total: blob.size }); } catch {}
+    return blob;
   }
   // Range read of the demo "file" (an ID3 tag with the cover, or no tag at all for tracks without art)
   async fetchRange(fileId, start, end) {
@@ -205,9 +224,18 @@ export class MockDriveAdapter extends EventTarget {
   }
   async listMp3Files() {
     await abortableSleep(this.latency);
-    const files = this.index.tracks.map((t) => ({ id: t.fileId, name: t.filename, size: t.size, md5Checksum: 'm' + (this.rev.get(t.fileId) || 0) + '-' + t.size, createdTime: '2026-01-01T00:00:00Z', modifiedTime: this.modified.get(t.fileId) || '2026-01-01T00:00:00Z' }));
-    files.push({ id: 'demo-new-001', name: '17_01 - Fresh Upload.mp3', size: 4100000, createdTime: '2026-03-01T12:00:00Z' });
-    files.push({ id: 'demo-new-002', name: '17_02 - נִגּוּן חָדָשׁ.mp3', size: 3900000, createdTime: '2026-03-02T12:00:00Z' });
+    const stamp = (id, fallback) => this.created.get(id) || fallback;
+    const files = this.index.tracks.map((t) => ({ id: t.fileId, name: t.filename, size: t.size, md5Checksum: 'm' + (this.rev.get(t.fileId) || 0) + '-' + t.size, createdTime: stamp(t.fileId, '2026-01-01T00:00:00Z'), modifiedTime: this.modified.get(t.fileId) || '2026-01-01T00:00:00Z' }));
+    files.push({ id: 'demo-new-001', name: '17_01 - Fresh Upload.mp3', size: 4100000, createdTime: stamp('demo-new-001', '2026-03-01T12:00:00Z') });
+    files.push({ id: 'demo-new-002', name: '17_02 - נִגּוּן חָדָשׁ.mp3', size: 3900000, createdTime: stamp('demo-new-002', '2026-03-02T12:00:00Z') });
+    try {
+      const raw = localStorage.getItem(EXTRA_KEY);
+      const extra = raw ? JSON.parse(raw).data : null;
+      for (const t of (extra && extra.tracks) || []) {
+        if (!t || !t.fileId || files.some((f) => f.id === t.fileId)) continue;
+        files.push({ id: t.fileId, name: t.filename || t.fileId + '.mp3', size: t.size || 0, md5Checksum: 'm-extra-' + t.fileId, createdTime: stamp(t.fileId, '2026-01-01T00:00:00Z'), modifiedTime: '2026-01-01T00:00:00Z' });
+      }
+    } catch {}
     return files.filter((f) => !this.trashed.includes(f.id));
   }
   async getStateMeta() {

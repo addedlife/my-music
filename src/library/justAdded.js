@@ -1,11 +1,12 @@
-// Subtle "just added" marker for songs that recently landed in library-extra.json
-// (live Suno Studio export, Sync New Files). Freshness comes from the track's own
-// added timestamp. Missing or date-only values never count as new, so old extras
-// without a time are left unmarked.
+// Subtle "just added" marker for songs that recently landed in the library
+// (live Suno Studio export, Sync New Files). Freshness comes from the Drive
+// upload time, not the original Suno creation date. Missing or date-only values
+// never count as new, so old extras without an upload time are left unmarked.
 
 export const JUST_ADDED_MS = 5 * 60 * 60 * 1000; // 5 hours, inside the 4–6 hour window
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
-const EXPLICIT_FIELDS = ['addedAt', 'added', 'exportedAt', 'syncedAt', 'addedTime', 'createdTime'];
+// Upload / export stamps only. `created` is the Suno song date and is ignored.
+const EXPLICIT_FIELDS = ['uploadedAt', 'addedAt', 'added', 'exportedAt', 'syncedAt', 'addedTime', 'createdTime'];
 
 /** Parse a track timestamp into epoch ms. Date-only strings return 0 (too coarse for this window). */
 export function parseTrackTime(value) {
@@ -31,24 +32,46 @@ export function parseTrackTime(value) {
   return Number.isFinite(t) ? t : 0;
 }
 
-/** Best added-at instant for a library-extra track, or 0 when none is usable. */
-export function trackAddedAt(track) {
+function driveCreatedTime(fileId, driveInfo) {
+  if (!fileId || !driveInfo) return '';
+  const info = typeof driveInfo.get === 'function' ? driveInfo.get(fileId) : driveInfo[fileId];
+  return (info && info.createdTime) || '';
+}
+
+/** Best upload instant for a track, or 0 when none is usable. Drive createdTime is the file's upload time. */
+export function trackAddedAt(track, driveInfo) {
   if (!track || typeof track !== 'object') return 0;
   for (const key of EXPLICIT_FIELDS) {
     const t = parseTrackTime(track[key]);
     if (t) return t;
   }
-  return parseTrackTime(track.created);
+  return parseTrackTime(driveCreatedTime(track.fileId, driveInfo));
+}
+
+/**
+ * Compact relative upload label, like a text-message timestamp.
+ * Returns '' when no upload time is known.
+ */
+export function formatUploadedAgo(at, now = Date.now()) {
+  const t = typeof at === 'number' ? at : parseTrackTime(at);
+  if (!t) return '';
+  const age = now - t;
+  if (age < -FUTURE_SKEW_MS) return '';
+  if (age < 45 * 1000) return 'uploaded just now';
+  if (age < 3600 * 1000) return 'uploaded ' + Math.max(1, Math.floor(age / 60000)) + 'm ago';
+  if (age < 86400 * 1000) return 'uploaded ' + Math.floor(age / 3600000) + 'h ago';
+  return 'uploaded ' + Math.floor(age / 86400000) + 'd ago';
 }
 
 /**
  * True when this extra-library song arrived in the last few hours and has not been played.
  * extraIds, when given, limits the marker to songs currently in library-extra.json.
+ * driveInfo supplies Google Drive createdTime (when the file was uploaded).
  */
-export function isJustAdded(track, { now = Date.now(), windowMs = JUST_ADDED_MS, extraIds = null, played = false } = {}) {
+export function isJustAdded(track, { now = Date.now(), windowMs = JUST_ADDED_MS, extraIds = null, played = false, driveInfo = null } = {}) {
   if (!track || !track.fileId || played) return false;
   if (extraIds && !extraIds.has(track.fileId)) return false;
-  const at = trackAddedAt(track);
+  const at = trackAddedAt(track, driveInfo);
   if (!at) return false;
   const age = now - at;
   return age >= -FUTURE_SKEW_MS && age <= windowMs;

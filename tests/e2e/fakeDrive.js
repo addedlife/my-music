@@ -28,9 +28,10 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const json = (route, obj) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(obj) });
 
 export class FakeDrive {
-  constructor() { this.files = new Map(); this.ranges = []; this.fullDownloads = []; this.listCalls = 0; this.indexTracks = []; this.indexMod = '2026-12-13T19:54:00.000Z'; this.indexRev = 1; }
+  constructor() { this.files = new Map(); this.ranges = []; this.fullDownloads = []; this.listCalls = 0; this.indexTracks = []; this.indexMod = '2026-12-13T19:54:00.000Z'; this.indexRev = 1; this.extra = null; this.extraMod = '2026-12-13T19:54:00.000Z'; this.downloadDelayMs = 0; }
   // add (or replace in place, same id) an MP3
-  put(id, name, bytes) { const prev = this.files.get(id); const rev = prev ? prev.rev + 1 : 0; this.files.set(id, { id, name, bytes, rev, modifiedTime: '2026-12-13T19:3' + rev + ':00.000Z', md5Checksum: 'md5-' + id + '-' + rev }); }
+  put(id, name, bytes, extra = {}) { const prev = this.files.get(id); const rev = prev ? prev.rev + 1 : 0; this.files.set(id, { id, name, bytes, rev, createdTime: extra.createdTime || (prev && prev.createdTime) || '2026-12-13T19:00:00.000Z', modifiedTime: extra.modifiedTime || ('2026-12-13T19:3' + rev + ':00.000Z'), md5Checksum: 'md5-' + id + '-' + rev }); }
+  setExtra(data, modifiedTime) { this.extra = data; this.extraMod = modifiedTime || new Date().toISOString(); }
   indexJson() { return { version: 1, generatedAt: this.indexMod, count: this.indexTracks.length, tracks: this.indexTracks }; }
   addToIndex(id, title, size, n) { this.indexTracks.push({ fileId: id, songId: 's-' + id, title, created: '2026-12-13 10:0' + n, durationSec: 200, durationText: '3:20', model: 'Test', style: 'test style', lyrics: 'la la', instrumental: false, archive: 'Test Archive', filename: id + '.mp3', size }); }
   async install(page) {
@@ -44,12 +45,17 @@ export class FakeDrive {
         this.listCalls++; const q = url.searchParams.get('q') || '';
         if (q.includes("name = 'MP3s'")) return json(route, { files: [{ id: 'mp3dir', name: 'MP3s' }] });
         if (q.includes('library-index.json')) return json(route, { files: [{ id: 'idx', name: 'library-index.json', modifiedTime: this.indexMod, md5Checksum: 'idx-' + this.indexRev }] });
-        if (q.includes("audio/")) return json(route, { files: [...this.files.values()].map((f) => ({ id: f.id, name: f.name, size: String(f.bytes.length), createdTime: '2026-12-13T19:00:00.000Z', modifiedTime: f.modifiedTime, md5Checksum: f.md5Checksum, mimeType: 'audio/mpeg' })) });
+        if (q.includes("audio/")) return json(route, { files: [...this.files.values()].map((f) => ({ id: f.id, name: f.name, size: String(f.bytes.length), createdTime: f.createdTime, modifiedTime: f.modifiedTime, md5Checksum: f.md5Checksum, mimeType: 'audio/mpeg' })) });
+        if (q.includes('library-extra.json') && this.extra) return json(route, { files: [{ id: 'extra1', name: 'library-extra.json', modifiedTime: this.extraMod, md5Checksum: 'extra-' + this.extraMod }] });
         return json(route, { files: [] });
       }
       const id = m[1];
-      if (url.searchParams.get('alt') !== 'media') return json(route, { id, modifiedTime: this.indexMod, trashed: false });
+      if (url.searchParams.get('alt') !== 'media') {
+        if (id === 'extra1') return json(route, { id, modifiedTime: this.extraMod, md5Checksum: 'extra-' + this.extraMod, trashed: false });
+        return json(route, { id, modifiedTime: this.indexMod, trashed: false });
+      }
       if (id === 'idx') return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(this.indexJson()) });
+      if (id === 'extra1' && this.extra) return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(this.extra) });
       const f = this.files.get(id); if (!f) return route.fulfill({ status: 404, headers: CORS, body: 'nope' });
       const rg = /bytes=(\d+)-(\d+)/.exec(req.headers()['range'] || '');
       if (rg) {
@@ -58,7 +64,8 @@ export class FakeDrive {
         return route.fulfill({ status: 206, headers: { ...CORS, 'content-type': 'audio/mpeg', 'content-range': 'bytes ' + a + '-' + b + '/' + f.bytes.length }, body: f.bytes.subarray(a, b + 1) });
       }
       this.fullDownloads.push(id);
-      return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'audio/mpeg' }, body: f.bytes });
+      if (this.downloadDelayMs) await new Promise((r) => setTimeout(r, this.downloadDelayMs));
+      return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'audio/mpeg', 'content-length': String(f.bytes.length) }, body: f.bytes });
     });
     await page.addInitScript(() => {
       localStorage.setItem('dmp:config', JSON.stringify({ clientId: 'test.apps.googleusercontent.com', folderId: 'root1' }));

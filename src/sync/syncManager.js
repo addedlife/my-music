@@ -118,7 +118,9 @@ export class SyncManager extends EventTarget {
     if (this.lastExtraStamp && this.extraStamp(meta) === this.lastExtraStamp) return false;
     const before = this.store.extraTracks;
     await this.pullExtra();
-    return this.store.extraTracks !== before;
+    const changed = this.store.extraTracks !== before;
+    if (changed) await this.refreshDriveInfo().catch((e) => { if (e && e.name === 'AuthRequiredError') throw e; });
+    return changed;
   }
   // Pull-to-refresh: ignore cached extra-file id and HTTP caches so a just-written
   // library-extra.json (live Suno export) shows up without a full page reload.
@@ -127,6 +129,7 @@ export class SyncManager extends EventTarget {
     if (this.adapter.ensureAuth) await this.adapter.ensureAuth();
     await this.refreshIndex().catch((e) => { if (e && e.name === 'AuthRequiredError') throw e; });
     await this.pullExtra({ force: true });
+    await this.refreshDriveInfo().catch((e) => { if (e && e.name === 'AuthRequiredError') throw e; });
     return true;
   }
   async pushExtra() {
@@ -189,12 +192,12 @@ export class SyncManager extends EventTarget {
     return { warnings };
   }
 
-  // One listing of the MP3s folder gives the current size + modifiedTime of every file: how we notice files replaced in place.
+  // One listing of the MP3s folder gives size, hashes, and Drive createdTime (upload time) of every file.
   async refreshDriveInfo() {
     if (!this.adapter.listMp3Files) return;
     try {
       const files = await this.adapter.listMp3Files();
-      this.store.driveInfo = new Map(files.map((f) => [f.id, { size: Number(f.size) || 0, modifiedTime: f.modifiedTime || '', md5: f.md5Checksum || '' }]));
+      this.store.driveInfo = new Map(files.map((f) => [f.id, { size: Number(f.size) || 0, modifiedTime: f.modifiedTime || '', md5: f.md5Checksum || '', createdTime: f.createdTime || '' }]));
       this.store.emit('driveinfo');
     } catch (e) { if (e && e.name === 'AuthRequiredError') throw e; }
   }
@@ -206,6 +209,8 @@ export class SyncManager extends EventTarget {
     return this.run('Looking for new files…', async () => {
       await this.pullExtra().catch(() => {}); // pick up deletions from other devices first
       const files = await this.adapter.listMp3Files();
+      this.store.driveInfo = new Map(files.map((f) => [f.id, { size: Number(f.size) || 0, modifiedTime: f.modifiedTime || '', md5: f.md5Checksum || '', createdTime: f.createdTime || '' }]));
+      this.store.emit('driveinfo');
       const known = new Set([...this.store.tracks.map((t) => t.fileId), ...this.store.deletedIds]);
       const added = files.filter((f) => !known.has(f.id)).map(trackFromDriveFile);
       if (added.length) {
