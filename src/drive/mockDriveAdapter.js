@@ -112,6 +112,8 @@ export class MockDriveAdapter extends EventTarget {
   hasValidToken() { return true; }
   preload() {}
   async connect() {}
+  async restoreSession() { return true; }
+  async ensureAuth() { return true; }
   disconnect() {}
   async getIndexMeta() { await abortableSleep(this.latency); return { id: 'mock-index', modifiedTime: '2026-01-01T00:00:00.000Z', md5Checksum: 'mock-v' + this.version }; }
   hasEditAccess() { return this.editAccess; }
@@ -214,7 +216,7 @@ export class MockDriveAdapter extends EventTarget {
     return { id: 'mock-state', modifiedTime: JSON.parse(raw).modifiedTime };
   }
   async readState() { await abortableSleep(this.latency); return JSON.parse(localStorage.getItem(STATE_KEY)).state; }
-  async getExtraMeta() { const raw = localStorage.getItem(EXTRA_KEY); return raw ? { id: 'mock-extra', modifiedTime: JSON.parse(raw).modifiedTime } : null; }
+  async getExtraMeta() { const raw = localStorage.getItem(EXTRA_KEY); if (!raw) return null; const parsed = JSON.parse(raw); return { id: 'mock-extra', modifiedTime: parsed.modifiedTime, md5Checksum: parsed.md5Checksum || parsed.modifiedTime }; }
   async readExtra() { await abortableSleep(this.latency); return JSON.parse(localStorage.getItem(EXTRA_KEY)).data; }
   async writeExtra(data) {
     await abortableSleep(this.latency);

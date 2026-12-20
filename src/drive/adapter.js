@@ -110,5 +110,5 @@ export function trackFromDriveFile(file) {
   const c = file.createdTime ? new Date(file.createdTime) : null;
   const pad = (n) => String(n).padStart(2, '0');
   const created = c ? c.getFullYear() + '-' + pad(c.getMonth() + 1) + '-' + pad(c.getDate()) + ' ' + pad(c.getHours()) + ':' + pad(c.getMinutes()) : '';
-  return { fileId: file.id, songId: '', title: titleFromFilename(file.name), created, durationSec: 0, durationText: '', model: '', style: '', lyrics: '', instrumental: false, archive: 'New', filename: file.name, size: Number(file.size) || 0, addedFromDrive: true };
+  return { fileId: file.id, songId: '', title: titleFromFilename(file.name), created, addedAt: file.createdTime || '', durationSec: 0, durationText: '', model: '', style: '', lyrics: '', instrumental: false, archive: 'New', filename: file.name, size: Number(file.size) || 0, addedFromDrive: true };
 }

@@ -23,7 +23,19 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* main */
 .main{position:relative;overflow:hidden;min-width:0}
 .view,.view-in{height:100%}
-.scroller{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:0 32px 40px;scrollbar-width:thin}
+.scroller{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:0 32px 40px;scrollbar-width:thin;--ptr-shift:0px}
+.scroller.ptr-shift{transform:translateY(var(--ptr-shift));transition:none}
+.scroller.ptr-shift .vhead{transition:none}
+.view-in{position:relative}
+.ptr{position:absolute;left:0;right:0;top:calc(8px + env(safe-area-inset-top,0px));z-index:8;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;opacity:0;transform:translateY(calc(var(--ptr,0px) - 28px));transition:opacity .16s var(--ease)}
+.ptr.on{opacity:1}
+.ptr.animate{transition:opacity .2s var(--ease),transform .22s var(--ease)}
+.ptr-spin{width:22px;height:22px;border-radius:50%;border:2.4px solid color-mix(in srgb,var(--acc) 35%,transparent);border-top-color:var(--acc);opacity:.35;transform:rotate(0deg)}
+.ptr.ready .ptr-spin,.ptr.busy .ptr-spin{opacity:1}
+.ptr.busy .ptr-spin{animation:spin .7s linear infinite}
+.ptr:not(.busy) .ptr-spin{transform:rotate(calc(var(--ptr,0px) * 3))}
+.ptr-lbl{font-size:11.5px;font-weight:650;color:var(--mut);letter-spacing:.01em}
+.just-dot{position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--bg);z-index:2}
 .top-actions{position:absolute;top:18px;right:24px;z-index:6;display:flex;gap:8px}
 .ic{width:38px;height:38px;border-radius:50%;display:inline-grid;place-items:center;color:var(--mut);transition:background .15s,color .15s,transform .12s;flex:none}
 .ic:hover{background:var(--hover);color:var(--txt)}

@@ -8,6 +8,7 @@ import { livePlaylists, getTrackStats } from '../state/crdt.js';
 import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
 import { APP_VERSION, releaseLabel } from '../version.js';
+import { attachPullToRefresh } from './pullRefresh.js';
 
 // A view that rebuilds its HTML on background updates (sync, downloads, thumbnails, edits) must not throw the
 // reader back to the top: remember the scroll position and put it back on the new scroller.
@@ -18,7 +19,7 @@ export function keepScroll(root, paint) {
 }
 
 // ---------------- shared track list view ----------------
-function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '', rail = null }) {
+function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '', rail = null, showJustAdded = false }) {
   // rail: { mode(): 'letters' | 'scrub', label(track): string } puts the fast-scroll strip on the right.
   root.innerHTML = '<div class="scroller" data-testid="view-scroller"><header class="vhead">' +
     (back ? '<button class="back" data-testid="back">' + icon('chevronLeft', 20) + '<span>Playlists</span></button>' : '') +
@@ -28,7 +29,7 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
   const scroller = $('.scroller', root);
   const host = $('.tracks', root);
   let items = [];
-  const vl = new VirtualList({ scroller, host, renderRow: (t, i) => trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length }) });
+  const vl = new VirtualList({ scroller, host, renderRow: (t, i) => trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length, showJustAdded }) });
   bindRowActions(host, ctx, () => items, { onRemove, onMove });
   const az = rail ? createIndexRail({ root, scroller, host, rowHeight: ROW_H, getItems: () => items, isActive: () => true, mode: rail.mode, labelFor: rail.label }) : null;
   const update = () => {
@@ -78,6 +79,11 @@ export function libraryView(ctx, root) {
     actionsHtml: '<button class="btn tonal sm" data-testid="download-view" title="Save the songs shown here for offline">' + icon('download', 16) + 'Download</button>',
     getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks),
     emptyHtml: () => ctx.store.tracks.length ? '<div class="empty-ic">' + icon('search', 28) + '</div><h3>No matches</h3><p>Try a different word or clear your filters.</p><button class="btn tonal sm" data-testid="clear-filters">Clear search & filters</button>' : emptyLibraryHtml(ctx),
+    showJustAdded: true,
+  });
+  const ptr = attachPullToRefresh(v.scroller, {
+    host: root,
+    onRefresh: () => ctx.actions.refreshLibrary ? ctx.actions.refreshLibrary() : Promise.resolve(),
   });
   const pillsEl = $('.pills', root);
   const renderPills = () => { pillsEl.innerHTML = pills(); };
@@ -160,7 +166,7 @@ export function libraryView(ctx, root) {
     el.querySelector('[data-testid="filters-done"]').onclick = () => closePopover();
   }
   v.update();
-  return { ...v, onLibrary: () => { renderPills(); v.update(); }, onState: () => v.update(), onOffline: () => (ui.filters.offline ? v.update() : v.refreshRows()) };
+  return { ...v, destroy: () => { ptr.destroy(); if (v.destroy) v.destroy(); }, onLibrary: () => { renderPills(); v.update(); }, onState: () => v.update(), onOffline: () => (ui.filters.offline ? v.update() : v.refreshRows()) };
 }
 
 function emptyLibraryHtml(ctx) {

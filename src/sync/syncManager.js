@@ -88,11 +88,11 @@ export class SyncManager extends EventTarget {
 
   // Pull songs other devices found with Sync New Files (library-extra.json) into this device,
   // along with deletion tombstones: a song deleted on any device leaves this library too.
-  async pullExtra() {
+  async pullExtra({ force = false } = {}) {
     if (!this.adapter.getExtraMeta) return null;
-    const meta = await this.adapter.getExtraMeta();
+    const meta = await this.adapter.getExtraMeta(force ? { fresh: true } : undefined);
     if (!meta) return null;
-    const data = await this.adapter.readExtra(meta.id);
+    const data = await this.adapter.readExtra(meta.id, force ? { cacheBust: true } : undefined);
     const remote = data && Array.isArray(data.tracks) ? data.tracks : [];
     const remoteDeleted = data && Array.isArray(data.deleted) ? data.deleted : []; // older files have no deleted list
     const deletedBefore = this.store.deleted.length;
@@ -119,6 +119,15 @@ export class SyncManager extends EventTarget {
     const before = this.store.extraTracks;
     await this.pullExtra();
     return this.store.extraTracks !== before;
+  }
+  // Pull-to-refresh: ignore cached extra-file id and HTTP caches so a just-written
+  // library-extra.json (live Suno export) shows up without a full page reload.
+  async refreshLibrary() {
+    this.lastExtraStamp = null;
+    if (this.adapter.ensureAuth) await this.adapter.ensureAuth();
+    await this.refreshIndex().catch((e) => { if (e && e.name === 'AuthRequiredError') throw e; });
+    await this.pullExtra({ force: true });
+    return true;
   }
   async pushExtra() {
     if (!this.adapter.writeExtra) return;

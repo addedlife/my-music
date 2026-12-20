@@ -2,6 +2,7 @@ import { icon } from './icons.js';
 import { artHtml, starsHtml } from './components.js';
 import { makeDoubleTap } from './doubleTap.js';
 import { escapeHtml, rowSource } from '../utils/normalize.js';
+import { isJustAdded, extraIdSet } from '../library/justAdded.js';
 
 export const ROW_H = 64;
 
@@ -34,12 +35,13 @@ export class VirtualList {
   destroy() { this.scroller.removeEventListener('scroll', this.onScroll); this.ro.disconnect(); }
 }
 
-export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0 } = {}) {
+export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false } = {}) {
   const st = ctx.store.stats(t.fileId);
   const isCur = ctx.engine.currentId === t.fileId;
   const playing = isCur && ctx.engine.isPlaying;
   const off = ctx.store.offline.has(t.fileId);
   const dling = ctx.store.downloading.has(t.fileId);
+  const justAdded = showJustAdded && isJustAdded(t, { extraIds: extraIdSet(ctx.store.extraTracks), played: st.plays > 0 });
   const sub = [rowSource(t.model), t.archive].filter(Boolean).map(escapeHtml).join(' · ');
   const dl = off ? '<button class="ic dl on" data-act="dl" aria-label="Downloaded — remove" title="Saved offline" data-testid="row-offline">' + icon('offline', 20) + '</button>'
     : dling ? '<button class="ic dl busy" data-act="dl" aria-label="Downloading">' + '<span class="spinner"></span></button>'
@@ -52,8 +54,8 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
       '<button class="ic" data-act="down" aria-label="Move down" data-testid="row-down"' + (index >= total - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 19) + '</button>' +
       '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
   }
-  return '<div class="row' + (isCur ? ' current' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
-    '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
+  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
+    '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div><div class="row-sub">' + sub + (st.plays ? ' · <span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '') + '</div></div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
