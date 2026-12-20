@@ -14,6 +14,7 @@ import { threadNotes, noteAuthor, noteKey, OWNER } from './notes.js';
 import { copyForTeam, runBrief, ticketText, contextLine } from './handoff.js';
 import { captureContext } from './context.js';
 import { getHook, getHookRecord, saveHookRecord, liveHookOf, newHookId, maskKey, validHookUrl, validEmail, buildPayload, pickOpen, sendToHook, reasonWords, DEFAULT_HOOK_NAME } from './hook.js';
+import { createMusicManBuglogBridge } from './sharedSync.js';
 import { museEmailDraft } from './email.js';
 import { historyList, historyCounts, resolvedAtMs, HISTORY_FILTERS } from './history.js';
 import { driveRemote, canSync, LOG_ID_KEY } from './driveRemote.js';
@@ -280,6 +281,7 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
     const rows = collect().filter((x) => x.url || x.key);
     const live = rows.find((x) => x.live) || rows[0];
     saveHookRecord({ hooks: rows.map(({ id, name, url, key }) => ({ id, name, url, key })), liveId: live ? live.id : '', muse: { live: wrapEl.querySelector('[name=muse]').checked, email: wrapEl.querySelector('[name=museEmail]').value.trim() } });
+    sharedBridge.pushLocalRecord();
     trySync(); renderChrome();
     if (r.action === 'test') {
       const res = await sendToHook({ test: true, source: 'bot-hooks-form', event: 'webhook.test', app: 'MusicMan', repo: 'addedlife/my-music', count: 0, ids: [] });
@@ -436,6 +438,12 @@ export function mountBuglog({ ctx, adapter, version = '', demo = false }) {
     else if (act === 'history') showHistory(true);
     else if (act === 'histclose') showHistory(false);
   });
+
+  // ---------- 3-way shared BugLog sync with Shamash shell ----------
+  const sharedBridge = createMusicManBuglogBridge({
+    onApplied: () => { renderChrome(); trySync(); },
+  });
+  sharedBridge.attach();
 
   // ---------- sync ----------
   let syncT = null;
