@@ -165,6 +165,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .m-grid,.o-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:14px}
 .panel{background:var(--surf);border:1px solid var(--line);border-radius:var(--r-lg);padding:4px 20px 18px;min-width:0}
 .panel p{margin:6px 0;line-height:1.5}
+.panel .lbl{margin-top:10px}
 .o-grid .span2{grid-column:1/-1}
 .h-row,.bk{display:grid;grid-template-columns:36px 1fr 40px;align-items:center;gap:10px;margin:9px 0;font-size:13.5px}
 .bk{grid-template-columns:minmax(80px,32%) 1fr auto}
