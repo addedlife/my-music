@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.18.0',
+    notes: [
+      'Settings Stay signed in to Google Drive uses everyday language, shows if this device is linked, and tucks manual setup under Advanced.',
+      'Suno Exporter shows live and average uploads per hour from active time, with Pause, Resume, Start, Stop, Restart and Refresh.',
+    ],
+  },
+  {
     version: '2.17.0',
     notes: [
       'Settings has a Suno Exporter card that reads the Surface heartbeat from Google Drive, so phone, iPad and Surface all see progress and controls.',

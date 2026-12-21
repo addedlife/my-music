@@ -54,7 +54,7 @@ test('#pair= hash saves the session, strips the URL, and loads the library', asy
   expect(tokenCalls).toBeGreaterThan(0);
   await expect(page.getByTestId('reconnect-banner')).toHaveCount(0);
   await page.getByTestId('tab-offline').click();
-  await expect(page.getByTestId('proxy-status')).toContainText('Connected via persistent proxy');
+  await expect(page.getByTestId('proxy-status')).toContainText('Connected — staying signed in automatically');
 });
 
 test('startup with a saved session silently refreshes through the proxy', async ({ page }) => {
@@ -165,7 +165,29 @@ test('IndexedDB backup restores the session after localStorage is wiped', async 
   await expect(page.getByTestId('reconnect-banner')).toHaveCount(0);
 });
 
-test('Settings can paste a session token and Disconnect revokes it', async ({ page }) => {
+test('Settings stay-signed-in card is plain English when unlinked, with Manual setup collapsed', async ({ page }) => {
+  const d = await libraryDrive();
+  await d.install(page, { token: false });
+  await page.goto('/');
+  await expect(page.getByTestId('reconnect-banner')).toBeVisible();
+  await page.getByTestId('tab-offline').click();
+  const card = page.getByTestId('proxy-signin');
+  await expect(card).toContainText('Stay signed in to Google Drive');
+  await expect(page.getByTestId('proxy-status')).toContainText('Not linked yet');
+  await expect(card).toContainText('Keeps Google Drive connected on this device');
+  await expect(page.getByTestId('proxy-next')).toContainText('Open your MusicMan pairing link on this device');
+  await expect(card.getByTestId('proxy-manual')).toHaveJSProperty('open', false);
+  await expect(card.getByText('Manual setup (advanced)')).toBeVisible();
+  await expect(page.getByTestId('proxy-token')).toBeHidden();
+  await expect(page.locator('body')).not.toContainText('this iPhone');
+  await expect(page.locator('body')).not.toContainText('session token');
+  await expect(page.locator('body')).not.toContainText('Paste session token');
+  await card.getByText('Manual setup (advanced)').click();
+  await expect(page.getByTestId('proxy-token')).toBeVisible();
+  await expect(page.getByTestId('proxy-token')).toHaveAttribute('placeholder', 'Paste the sign-in code');
+});
+
+test('Settings can paste a sign-in code and Disconnect this device revokes it', async ({ page }) => {
   const d = await libraryDrive();
   d.requireToken = 'manual-access';
   await d.install(page, { token: false });
@@ -186,13 +208,15 @@ test('Settings can paste a session token and Disconnect revokes it', async ({ pa
   await page.goto('/');
   await expect(page.getByTestId('reconnect-banner')).toBeVisible();
   await page.getByTestId('tab-offline').click();
-  await expect(page.getByTestId('proxy-status')).toContainText('Not linked');
+  await expect(page.getByTestId('proxy-status')).toContainText('Not linked yet');
+  await page.getByTestId('proxy-manual').locator('summary').click();
   await page.getByTestId('proxy-token').fill('manual-sess');
   await page.getByTestId('proxy-save').click();
-  await expect(page.getByTestId('proxy-status')).toContainText('Connected via persistent proxy');
+  await expect(page.getByTestId('proxy-status')).toContainText('Connected — staying signed in automatically');
+  await expect(page.getByTestId('proxy-disconnect')).toHaveText('Disconnect this device');
   await expect(page.getByTestId('conn-status')).toContainText('Connected to Google Drive');
   await page.getByTestId('proxy-disconnect').click();
-  await expect(page.getByTestId('proxy-status')).toContainText('Not linked');
+  await expect(page.getByTestId('proxy-status')).toContainText('Not linked yet');
   expect(await page.evaluate(() => localStorage.getItem('dmp:proxySession'))).toBe(null);
   expect(revoked).toBe(true);
 });

@@ -214,6 +214,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .sx-failed{list-style:none;margin:6px 0 0;padding:0}
 .sx-failed li{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .sx-failed li:last-child{border:0}
+.proxy-steps{margin:8px 0 4px;padding-left:1.2em}
+.proxy-steps li{margin:4px 0}
 a.btn{text-decoration:none}
 @media (max-width:640px){.sx-meta{grid-template-columns:1fr}.sx-meta dd{white-space:normal}}
 /* banner */

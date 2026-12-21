@@ -47,7 +47,8 @@ test('Settings Suno Exporter shows the Drive heartbeat, progress, songs, actions
   await expect(card.getByTestId('suno-pause')).toBeVisible();
   await expect(card.getByTestId('suno-stop')).toBeVisible();
   await expect(card.getByTestId('suno-restart')).toBeVisible();
-  await expect(card.getByTestId('suno-retry_failed')).toBeVisible();
+  await expect(card.getByTestId('suno-retry_failed')).toHaveCount(0);
+  await expect(card).not.toContainText('Retry Failed');
   await expect(card.getByTestId('suno-refresh')).toBeVisible();
   await card.getByTestId('suno-log').locator('summary').click();
   await expect(card.getByTestId('suno-log-body')).toContainText('synced Heading West!');
@@ -62,14 +63,27 @@ test('Settings Suno Exporter shows Offline when the Drive heartbeat is older tha
   await page.getByTestId('suno-refresh').click();
   const card = page.getByTestId('suno-exporter');
   await expect(card.getByTestId('suno-state')).toHaveText('Offline');
-  await expect(card.getByTestId('suno-offline')).toContainText('Offline (last seen');
+  await expect(card.getByTestId('suno-offline')).toContainText('Offline. Last update');
   await expect(card.getByTestId('suno-offline')).toContainText('UserSurface');
 });
 
 test('Settings Suno Exporter waits when exporter-status.json is missing', async ({ page }) => {
   await bootSettings(page);
-  await expect(page.getByTestId('suno-waiting')).toHaveText('Waiting for exporter heartbeat…');
+  await expect(page.getByTestId('suno-waiting')).toHaveText('Waiting for the Surface to send progress…');
   await expect(page.getByTestId('suno-refresh')).toBeVisible();
+});
+
+test('Settings Suno Exporter shows live and average active rates, and falls back to ratePerHour', async ({ page }) => {
+  await bootSettings(page);
+  await seedStatus(page, runningStatus({ currentRatePerHour: 31, avgActiveRatePerHour: 28, activeMinutes: 142 }));
+  await page.getByTestId('suno-refresh').click();
+  const card = page.getByTestId('suno-exporter');
+  await expect(card.getByTestId('suno-counts')).toContainText('Live: 31/hr · Avg: 28/hr (active time)');
+  await expect(card.getByTestId('suno-counts')).toHaveAttribute('title', '142 minutes of active exporting counted');
+  await seedStatus(page, runningStatus());
+  await page.getByTestId('suno-refresh').click();
+  await expect(card.getByTestId('suno-counts')).toContainText('28.5/hr');
+  await expect(card.getByTestId('suno-counts')).not.toContainText('Live:');
 });
 
 test('Pause writes exporter-command.json and clears pending when lastCommandAck matches', async ({ page }) => {
@@ -78,7 +92,7 @@ test('Pause writes exporter-command.json and clears pending when lastCommandAck 
   await page.getByTestId('suno-refresh').click();
   await expect(page.getByTestId('suno-state')).toHaveText('Running');
   await page.getByTestId('suno-pause').click();
-  await expect(page.getByTestId('suno-feedback')).toContainText('Waiting for UserSurface');
+  await expect(page.getByTestId('suno-feedback')).toContainText('Waiting for UserSurface to respond');
   const cmd = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), COMMAND_KEY);
   expect(cmd).toMatchObject({ action: 'pause', source: 'musicman-settings' });
   expect(cmd.id).toMatch(/^cmd-/);

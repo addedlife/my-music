@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  normalizeStatus, downloadsRemainingLabel, formatEta, formatRate, progressPercent, relativeAgo,
+  normalizeStatus, downloadsRemainingLabel, formatEta, formatRate, formatActiveRates, activeRateTitle, progressPercent, relativeAgo,
   isHeartbeatStale, offlineCopy, displayState, primaryControl, visibleActions, makeCommand,
   renderExporterConnected, renderExporterWaiting, renderExporterDisconnected, renderExporterPanel,
   createExporterPoller, readExporterHeartbeat, writeExporterCommand, CONNECT_COPY, WAITING_COPY, STALE_MS,
@@ -34,12 +34,18 @@ describe('suno exporter formatting and heartbeat', () => {
     expect(isHeartbeatStale(sample, Date.parse('2026-12-21T04:18:30Z'))).toBe(false);
     expect(isHeartbeatStale(sample, now)).toBe(true);
     expect(displayState(normalizeStatus(sample), now)).toBe('offline');
-    expect(offlineCopy(normalizeStatus(sample), now)).toBe('Offline (last seen 2m ago on UserSurface)');
+    expect(offlineCopy(normalizeStatus(sample), now)).toBe('Offline. Last update 2m ago from UserSurface');
     expect(STALE_MS).toBe(90000);
   });
   it('formats remaining downloads, pace and ETA', () => {
     expect(downloadsRemainingLabel(61)).toBe('61 left');
     expect(formatRate(28.5)).toBe('28.5/hr');
+    expect(formatActiveRates({ currentRatePerHour: 31, avgActiveRatePerHour: 28 })).toBe('Live: 31/hr · Avg: 28/hr (active time)');
+    expect(formatActiveRates({ currentRatePerHour: 31 })).toBe('Live: 31/hr');
+    expect(formatActiveRates({ avgActiveRatePerHour: 28 })).toBe('Avg: 28/hr (active time)');
+    expect(formatActiveRates({ ratePerHour: 28.5 })).toBe('28.5/hr');
+    expect(formatActiveRates({ currentRatePerHour: 31, avgActiveRatePerHour: 28, ratePerHour: 28.5 })).toBe('Live: 31/hr · Avg: 28/hr (active time)');
+    expect(activeRateTitle({ activeMinutes: 142 })).toBe('142 minutes of active exporting counted');
     expect(formatEta(86.8)).toBe('3d 14h');
     expect(progressPercent(sample.counts)).toBe(8.6);
     expect(relativeAgo('2026-12-21T04:12:04Z', Date.parse('2026-12-21T04:12:10Z'))).toBe('just now');
@@ -47,7 +53,8 @@ describe('suno exporter formatting and heartbeat', () => {
   it('picks Pause, Resume or Start and builds a Drive command payload', () => {
     expect(primaryControl({ state: 'running' })).toMatchObject({ action: 'pause' });
     expect(primaryControl({ state: 'paused' })).toMatchObject({ action: 'resume' });
-    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop', 'restart', 'retry_failed']);
+    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop', 'restart']);
+    expect(visibleActions(normalizeStatus(sample)).map((a) => a.label)).not.toContain('Retry Failed');
     expect(makeCommand('pause', 1700000000000)).toEqual({
       id: 'cmd-1700000000000', action: 'pause', requestedAt: '2023-11-14T22:13:20.000Z', source: 'musicman-settings',
     });
@@ -64,16 +71,32 @@ describe('suno exporter markup', () => {
     expect(html).toContain('Heading West!');
     expect(html).toContain('data-suno="pause"');
     expect(html).toContain('data-suno="refresh"');
-    expect(html).toContain('Live Log');
+    expect(html).toContain('Recent activity');
     expect(html).toContain('line 25');
     expect(html).not.toContain('line 5');
     expect(html).toContain('Broken Song');
+    expect(html).toContain('28.5/hr');
+    expect(html).not.toContain('Retry Failed');
+    expect(html).not.toContain('suno-retry_failed');
+    expect(html).not.toContain('heartbeat');
     expect(html).not.toContain('127.0.0.1');
+  });
+  it('shows live and average active rates, and falls back to ratePerHour', () => {
+    const live = renderExporterConnected({ ...sample, currentRatePerHour: 31, avgActiveRatePerHour: 28, activeMinutes: 142 }, { now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(live).toContain('Live: 31/hr · Avg: 28/hr (active time)');
+    expect(live).toContain('title="142 minutes of active exporting counted"');
+    expect(live).not.toContain('28.5/hr');
+    const fallback = renderExporterConnected(sample, { now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(fallback).toContain('28.5/hr');
+    expect(fallback).not.toContain('Live:');
+    const liveOnly = renderExporterConnected({ ...sample, ratePerHour: null, currentRatePerHour: 31 }, { now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(liveOnly).toContain('Live: 31/hr');
+    expect(liveOnly).not.toContain('Avg:');
   });
   it('renders Offline, waiting and disconnected states', () => {
     const html = renderExporterConnected(sample, { now: Date.parse('2026-12-21T04:20:00Z') });
     expect(html).toContain('Offline');
-    expect(html).toContain('Offline (last seen 2m ago on UserSurface)');
+    expect(html).toContain('Offline. Last update 2m ago from UserSurface');
     expect(renderExporterWaiting()).toContain(WAITING_COPY);
     expect(renderExporterDisconnected()).toContain(CONNECT_COPY);
     expect(renderExporterPanel({ kind: 'missing' })).toContain(WAITING_COPY);

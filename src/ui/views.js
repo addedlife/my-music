@@ -11,6 +11,7 @@ import * as idb from '../storage/idb.js';
 import { APP_VERSION, releaseLabel } from '../version.js';
 import { attachPullToRefresh } from './pullRefresh.js';
 import { ACK_POLL_MS, ACK_WAIT_MS, POLL_MS, createExporterPoller, pendingLabel, readExporterHeartbeat, renderExporterPanel, writeExporterCommand } from '../suno/exporter.js';
+import { renderProxySignInPanel } from './proxySignIn.js';
 
 // A view that rebuilds its HTML on background updates (sync, downloads, thumbnails, edits) must not throw the
 // reader back to the top: remember the scroll position and put it back on the new scroller.
@@ -323,7 +324,7 @@ function editsPanel(ctx) {
   const n = ctx.edits.pending(); const st = ctx.edits.status;
   const label = n ? n + ' song edit' + (n === 1 ? '' : 's') + ' waiting to save to Drive' : st.state === 'error' ? st.message : 'All song edits are saved in Drive';
   const btn = !n ? '' : st.state === 'needs-access' ? '<button class="btn primary sm" data-o="edits-allow" data-testid="edits-allow">Allow editing</button>' : st.state === 'signed-out' ? '<button class="btn primary sm" data-o="edits-signin">Sign in</button>' : st.state === 'saving' ? '' : '<button class="btn tonal sm" data-o="edits-retry" data-testid="edits-retry">Try again</button>';
-  return '<section class="panel"><h2 class="sec-h">' + icon('edit', 18) + 'Song edits</h2><p data-testid="edits-status"><b>' + escapeHtml(label) + '</b><br><span class="muted small">' + escapeHtml(n && st.message ? st.message : 'Edits you make in Song Info are written into the MP3 files and library-index.json in your Drive.') + '</span></p><div class="row-btns">' + btn + '</div></section>';
+  return '<section class="panel"><h2 class="sec-h">' + icon('edit', 18) + 'Song edits</h2><p data-testid="edits-status"><b>' + escapeHtml(label) + '</b><br><span class="muted small">' + escapeHtml(n && st.message ? st.message : 'Edits you make in Song Info are saved into the song files in your Drive.') + '</span></p><div class="row-btns">' + btn + '</div></section>';
 }
 function thumbsPanel(ctx) {
   const th = ctx.thumbs; if (!th || !th.supported()) return '';
@@ -348,6 +349,7 @@ function stat(label, value, id) { return '<div class="stat" data-testid="stat-' 
 // ---------------- Settings (was Offline & Sync) ----------------
 export function offlineView(ctx, root) {
   const suno = { kind: null, status: null, pending: '', awaitingAck: false, pendingId: '', message: '', logOpen: false, failedOpen: false };
+  const proxyUi = { manualOpen: false, tokenValue: '' };
   let alive = true;
   let ackTimer = 0;
   const paintSuno = () => {
@@ -362,7 +364,7 @@ export function offlineView(ctx, root) {
     if (suno.awaitingAck && suno.pendingId && result.status && result.status.lastCommandAck && result.status.lastCommandAck.id === suno.pendingId) {
       suno.awaitingAck = false;
       suno.pending = '';
-      suno.message = result.status.lastCommandAck.message || 'Command applied';
+      suno.message = result.status.lastCommandAck.message || 'Done';
       suno.pendingId = '';
       poller.setIntervalMs(POLL_MS);
       if (ackTimer) { clearTimeout(ackTimer); ackTimer = 0; }
@@ -389,9 +391,8 @@ export function offlineView(ctx, root) {
     const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
     const conn = ad.kind === 'mock' ? '<span class="dot ok"></span>Demo library (no Google account)' : !ad.isConfigured() ? '<span class="dot"></span>Not set up' : ad.hasValidToken() ? '<span class="dot ok"></span>Connected to Google Drive' : '<span class="dot warn"></span>Signed out — your library still works offline';
     const proxyOn = ad.kind !== 'mock' && ad.hasProxySession && ad.hasProxySession();
-    const proxyStatus = proxyOn ? '<span class="dot ok"></span>Connected via persistent proxy' : '<span class="dot"></span>Not linked';
-    const proxyPanel = ad.kind === 'mock' ? '' : '<section class="panel"><h2 class="sec-h">' + icon('link', 18) + 'Persistent Drive Sign-In</h2><p class="conn" data-testid="proxy-status">' + proxyStatus + '</p><p class="muted small">Keeps this iPhone signed in to Google Drive for weeks. Paste a session token if you were not opened from a pairing link.</p><label class="lbl">Session token<input class="field" data-testid="proxy-token" placeholder="Paste session token" autocomplete="off" spellcheck="false"></label><div class="row-btns"><button class="btn primary sm" data-o="proxy-save" data-testid="proxy-save">Save session token</button>' + (proxyOn ? '<button class="btn ghost sm" data-o="proxy-disconnect" data-testid="proxy-disconnect">Disconnect</button>' : '') + '</div></section>';
-    const syncLabel = { idle: 'Not synced yet', ok: 'Up to date', syncing: sync.message || 'Syncing…', error: 'Error: ' + sync.message, auth: 'Reconnect to sync', offline: 'Offline — will sync later' }[sync.state] || '';
+    const proxyPanel = ad.kind === 'mock' ? '' : renderProxySignInPanel({ linked: proxyOn, manualOpen: proxyUi.manualOpen, tokenValue: proxyUi.tokenValue });
+    const syncLabel = { idle: 'Not synced yet', ok: 'Up to date', syncing: sync.message || 'Syncing…', error: 'Could not sync: ' + sync.message, auth: 'Reconnect to sync', offline: 'Offline — will sync later' }[sync.state] || '';
     const dlPct = prog.total ? (prog.fraction != null ? prog.fraction : ((prog.done + prog.failed) / prog.total)) * 100 : 0;
     const dlBytes = prog.running && (prog.bytesReceived || prog.bytesTotal) ? ' · ' + fmtBytes(prog.bytesReceived || 0) + (prog.bytesTotal ? ' / ' + fmtBytes(prog.bytesTotal) : '') : '';
     const html = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Settings</h1></div></header><div class="o-grid">' +
@@ -402,7 +403,7 @@ export function offlineView(ctx, root) {
       proxyPanel +
       editsPanel(ctx) +
       thumbsPanel(ctx) +
-      '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays & playlists sync through player-state.json in your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
+      '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays and playlists stay in sync through your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
       '<section class="panel span2" data-testid="suno-exporter">' + renderExporterPanel(suno) + '</section>' +
       '<section class="panel span2"><h2 class="sec-h">' + icon('download', 18) + 'Downloads</h2><p class="muted"><b data-testid="offline-count">' + ctx.store.offline.size + '</b> of ' + ctx.store.tracks.length + ' songs saved on this device (' + fmtBytes(pinnedBytes) + ').</p>' +
         '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + dlBytes + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
@@ -411,9 +412,11 @@ export function offlineView(ctx, root) {
       '<section class="panel"><h2 class="sec-h">Storage</h2><div class="meter" data-testid="storage-meter"><i style="width:' + pct.toFixed(1) + '%"></i></div><p class="muted small">' + fmtBytes(est.usage) + ' used of ' + fmtBytes(est.quota) + ' available to this app' + (persisted ? ' · protected from cleanup' : '') + '</p>' + (persisted ? '' : '<div class="row-btns"><button class="btn tonal sm" data-o="persist">Keep downloads safe</button></div>') + '</section>' +
       '<section class="panel"><h2 class="sec-h">Auto-cache</h2><p class="muted small" data-testid="lru-info">Up to ' + idb.LRU_MAX + ' songs you streamed (about ' + fmtBytes(idb.LRU_MAX_BYTES) + ') stay cached for instant replay, and the next songs in your queue are kept. Now: ' + lru.count + ' songs, ' + fmtBytes(lru.size) + '.</p><div class="row-btns"><button class="btn tonal sm" data-o="lru-clear" data-testid="lru-clear">Clear cache</button></div></section>' +
       '<section class="panel"><h2 class="sec-h">' + icon('sparkle', 18) + 'About</h2><p class="muted small" data-testid="about-version">MusicMan <b>v' + APP_VERSION + '</b>' + (releaseLabel() ? ' · Released ' + escapeHtml(releaseLabel()) : '') + '</p><div class="row-btns"><button class="btn tonal sm" data-o="whatsnew" data-testid="about-whatsnew">What\'s new</button><button class="btn tonal sm" data-o="checkupdate" data-testid="about-check">Check for updates</button></div></section>' +
-      '<section class="panel span2"><h2 class="sec-h">Backup</h2><p class="muted small">Export your ratings, play counts, notes and playlists as JSON, or import a backup (it merges, never overwrites).</p><div class="row-btns"><button class="btn tonal sm" data-o="export" data-testid="export-state">' + icon('download', 16) + 'Export State JSON</button><label class="btn tonal sm file-btn">' + icon('upload', 16) + 'Import State JSON<input type="file" accept="application/json,.json" data-testid="import-state" hidden></label></div></section>' +
+      '<section class="panel span2"><h2 class="sec-h">Backup</h2><p class="muted small">Save a copy of your ratings, play counts, notes and playlists, or restore from a backup. Importing adds to what you already have and never wipes it.</p><div class="row-btns"><button class="btn tonal sm" data-o="export" data-testid="export-state">' + icon('download', 16) + 'Export backup</button><label class="btn tonal sm file-btn">' + icon('upload', 16) + 'Import backup<input type="file" accept="application/json,.json" data-testid="import-state" hidden></label></div></section>' +
       '</div></div>';
     keepScroll(root, () => { root.innerHTML = html; });
+    const tokenInp = root.querySelector('[data-testid="proxy-token"]');
+    if (tokenInp && proxyUi.tokenValue) tokenInp.value = proxyUi.tokenValue;
   };
   render();
   syncPolling();
@@ -437,14 +440,14 @@ export function offlineView(ctx, root) {
       ackTimer = setTimeout(() => {
         if (!alive || !suno.awaitingAck) return;
         suno.awaitingAck = false; suno.pending = ''; suno.pendingId = '';
-        suno.message = 'No response from ' + ((suno.status && suno.status.host) || 'UserSurface') + ' yet';
+        suno.message = ((suno.status && suno.status.host) || 'The Surface') + ' has not responded yet';
         poller.setIntervalMs(POLL_MS);
         paintSuno();
       }, ACK_WAIT_MS);
     } catch (err) {
       if (!alive) return;
       suno.pending = ''; suno.awaitingAck = false; suno.pendingId = '';
-      suno.message = (err && err.message) || 'Could not write the exporter command';
+      suno.message = (err && err.message) || 'Could not send that request to the Surface';
       toast(suno.message, { kind: 'err' });
       paintSuno();
     }
@@ -460,8 +463,8 @@ export function offlineView(ctx, root) {
     const b = e.target.closest('[data-o]'); if (!b) return;
     const a = b.dataset.o; const A = ctx.actions;
     if (a === 'connect') A.connect();
-    else if (a === 'proxy-save') { const inp = root.querySelector('[data-testid="proxy-token"]'); await A.linkProxySession(inp && inp.value); render(); }
-    else if (a === 'proxy-disconnect') { await A.disconnectProxy(); render(); }
+    else if (a === 'proxy-save') { const inp = root.querySelector('[data-testid="proxy-token"]'); proxyUi.tokenValue = inp ? inp.value : ''; await A.linkProxySession(inp && inp.value); proxyUi.tokenValue = ''; proxyUi.manualOpen = false; render(); }
+    else if (a === 'proxy-disconnect') { await A.disconnectProxy(); proxyUi.manualOpen = false; proxyUi.tokenValue = ''; render(); }
     else if (a === 'edits-allow') A.allowEditing();
     else if (a === 'edits-signin') A.connect();
     else if (a === 'edits-retry') ctx.edits.process();
@@ -486,7 +489,12 @@ export function offlineView(ctx, root) {
     const d = e.target; if (!d || d.tagName !== 'DETAILS') return;
     if (d.dataset.testid === 'suno-log') suno.logOpen = d.open;
     if (d.dataset.testid === 'suno-failed') suno.failedOpen = d.open;
+    if (d.dataset.testid === 'proxy-manual') proxyUi.manualOpen = d.open;
   }, true);
+  root.addEventListener('input', (e) => {
+    const inp = e.target.closest('[data-testid="proxy-token"]');
+    if (inp) proxyUi.tokenValue = inp.value;
+  });
   return {
     onState: () => {}, onLibrary: render, onOffline: render, onSync: render, onDownloads: render,
     destroy: () => { alive = false; poller.stop(); if (ackTimer) clearTimeout(ackTimer); document.removeEventListener('visibilitychange', onVis); },

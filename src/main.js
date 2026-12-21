@@ -200,7 +200,7 @@ A.connect = async () => {
 };
 A.linkProxySession = async (sessionToken) => {
   const token = String(sessionToken || '').trim();
-  if (!token) { toast('Paste a session token first', { kind: 'err' }); return false; }
+  if (!token) { toast('Paste the sign-in code first', { kind: 'err' }); return false; }
   if (!adapter.saveProxySession) return false;
   await adapter.saveProxySession(token);
   adapter.authRestoring = true;
@@ -208,15 +208,15 @@ A.linkProxySession = async (sessionToken) => {
   try {
     const ok = adapter.restoreSession ? await adapter.restoreSession() : adapter.hasValidToken();
     if (ok && adapter.hasValidToken()) {
-      toast('Persistent Drive sign-in connected');
+      toast('This device will stay signed in to Google Drive');
       await sync.fullSync();
       edits.process();
       return true;
     }
-    toast('Saved the session, but Drive did not refresh yet', { kind: 'err' });
+    toast('Saved, but Google Drive did not reconnect yet', { kind: 'err' });
     return false;
   } catch (e) {
-    toast((e && e.message) || 'Could not use that session token', { kind: 'err' });
+    toast((e && e.message) || 'Could not use that sign-in code', { kind: 'err' });
     return false;
   } finally {
     adapter.authRestoring = false;
@@ -227,7 +227,7 @@ A.disconnectProxy = async () => {
   if (adapter.disconnectProxy) await adapter.disconnectProxy();
   else if (adapter.disconnect) adapter.disconnect();
   renderBanner();
-  toast('Persistent Drive sign-in disconnected');
+  toast('This device is no longer staying signed in');
 };
 // ---------- song editing ----------
 A.editSong = (id) => openEditSheet(ctx, id);
@@ -419,7 +419,7 @@ async function boot() {
   });
 
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
-  if (pairImported) toast('Persistent Drive sign-in saved');
+  if (pairImported) toast('This device will stay signed in to Google Drive');
   adapter.preload();
   const startDrive = async () => {
     if (!DEMO && adapter.restoreSession) {
