@@ -17,14 +17,18 @@ export const CHECKING_COPY = 'Checking Google Drive for Suno Exporter progress�
 const STATES = new Set(['running', 'paused', 'stopping', 'stopped', 'needs_login']);
 const STATE_LABEL = { running: 'Running', paused: 'Paused', stopping: 'Stopping', stopped: 'Stopped', needs_login: 'Needs Login', offline: 'Offline' };
 const STATE_TONE = { running: 'ok', paused: 'warn', stopping: 'warn', stopped: 'idle', needs_login: 'bad', offline: 'idle' };
-const ACTION_PENDING = { pause: 'Sending pause…', resume: 'Sending resume…', start: 'Sending start…', stop: 'Sending stop…', restart: 'Sending restart…' };
+const ACTION_PENDING = { pause: 'Sending pause…', resume: 'Sending resume…', start: 'Sending start…', stop: 'Sending stop…', restart: 'Sending restart…', send_logs: 'Sending logs…' };
 const ACTION_TITLE = {
   pause: 'Pause exporting new songs',
   resume: 'Continue exporting songs',
   start: 'Start exporting songs',
   stop: 'Stop exporting',
   restart: 'Restart the exporter on the Surface',
+  send_logs: 'Send the latest exporter log to MusicManager',
 };
+export const SEND_LOGS_PENDING = 'Sending logs…';
+export const LOGS_SENT_COPY = 'Logs sent to MusicManager';
+export const LOGS_ERROR_COPY = 'Could not send logs to MusicManager';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
@@ -71,7 +75,21 @@ export function normalizeStatus(raw) {
     recentFailed: Array.isArray(s.recentFailed) ? s.recentFailed.filter((x) => x && typeof x === 'object') : [],
     logTail: Array.isArray(s.logTail) ? s.logTail.map(str) : [],
     lastCommandAck: ack && ack.id ? { id: str(ack.id), action: str(ack.action), status: str(ack.status), message: str(ack.message), handledAt: str(ack.handledAt) } : null,
+    lastLogsSentAt: str(s.lastLogsSentAt),
+    lastLogsStatus: normalizeLogsStatus(s.lastLogsStatus),
   };
+}
+
+function normalizeLogsStatus(raw) {
+  if (raw == null || raw === '') return '';
+  if (typeof raw === 'object') {
+    return {
+      status: str(raw.status || raw.state || raw.result),
+      message: str(raw.message || raw.error),
+      error: !!raw.error || /error|fail/i.test(str(raw.status || raw.state || raw.result)),
+    };
+  }
+  return str(raw);
 }
 
 export function stateLabel(state) { return STATE_LABEL[state] || 'Stopped'; }
@@ -170,7 +188,58 @@ export function visibleActions(status) {
   if (primary) out.push({ action: primary.action, label: primary.label, kind: 'primary', disabled: primary.disabled });
   if (s.state === 'running' || s.state === 'paused') out.push({ action: 'stop', label: 'Stop', kind: 'ghost' });
   if (s.state !== 'stopping') out.push({ action: 'restart', label: 'Restart', kind: 'tonal' });
+  out.push({ action: 'send_logs', label: 'Send Logs', kind: 'tonal' });
   return out;
+}
+
+function logsStatusToken(raw) {
+  if (!raw) return '';
+  if (typeof raw === 'object') return str(raw.status || raw.message).toLowerCase();
+  return str(raw).trim().toLowerCase();
+}
+
+export function logsStatusFailed(raw) {
+  if (raw == null || raw === '') return false;
+  if (typeof raw === 'object') {
+    if (raw.error) return true;
+    const token = logsStatusToken(raw);
+    return !!(token && /error|fail|could not|unable/.test(token) && !/^(ok|sent|success|done)/.test(token));
+  }
+  const token = logsStatusToken(raw);
+  if (!token || /^(ok|sent|success|done|complete|completed)$/.test(token)) return false;
+  return /error|fail|could not|unable/.test(token);
+}
+
+export function logsStatusCopy(status, now = Date.now()) {
+  const s = status && status.lastLogsSentAt !== undefined ? status : normalizeStatus(status);
+  if (logsStatusFailed(s.lastLogsStatus)) return LOGS_ERROR_COPY;
+  if (!s.lastLogsSentAt) return '';
+  const ago = relativeAgo(s.lastLogsSentAt, now);
+  return LOGS_SENT_COPY + (ago ? ' · ' + ago : '');
+}
+
+export function sendLogsConfirmed(status, { pendingId, pendingAt, previousSentAt, previousStatus } = {}) {
+  if (!status) return false;
+  const ack = status.lastCommandAck;
+  if (pendingId && ack && ack.id === pendingId && (!ack.action || ack.action === 'send_logs')) return true;
+  const sentAt = status.lastLogsSentAt || '';
+  if (sentAt && sentAt !== (previousSentAt || '')) {
+    const t = Date.parse(sentAt);
+    const start = Date.parse(pendingAt || '');
+    if (!Number.isFinite(start) || (Number.isFinite(t) && t + 2000 >= start)) return true;
+  }
+  const nextStatus = status.lastLogsStatus;
+  if (nextStatus && JSON.stringify(nextStatus) !== JSON.stringify(previousStatus || '')) return true;
+  return false;
+}
+
+export function commandResultMessage(ack, status, now = Date.now()) {
+  if (ack && ack.action === 'send_logs') {
+    if (ack.status && /error|fail/i.test(ack.status)) return LOGS_ERROR_COPY;
+    if (logsStatusFailed(status && status.lastLogsStatus)) return LOGS_ERROR_COPY;
+    return logsStatusCopy(status, now) || LOGS_SENT_COPY;
+  }
+  return (ack && ack.message) || 'Done';
 }
 
 export function pendingLabel(action, host) {
@@ -317,14 +386,20 @@ export function renderExporterConnected(status, ui = {}) {
     ? escapeHtml(s.lastSynced.title || 'Song') + (lastWhen ? ' <span class="muted">· ' + escapeHtml(lastWhen) + '</span>' : '')
     : '<span class="muted">None yet</span>';
   const busy = !!pending;
-  const actions = visibleActions(s).map((a) => btn(a.action, a.label, a.kind, { disabled: a.disabled || busy, pending: pending === a.action })).join('');
+  const sendingLogs = ui.pendingAction === 'send_logs' && (busy || ui.awaitingAck);
+  const actions = visibleActions(s).map((a) => btn(a.action, a.label, a.kind, {
+    disabled: a.disabled || busy,
+    pending: pending === a.action || (a.action === 'send_logs' && sendingLogs),
+  })).join('');
   const logs = s.logTail.slice(-LOG_TAIL_MAX);
   const failed = s.recentFailed;
   const logOpen = ui.logOpen ? ' open' : '';
   const failOpen = ui.failedOpen ? ' open' : '';
-  const waitNote = pending === 'wait' || (pending && ui.awaitingAck) ? pendingLabel('wait', s.host) : '';
-  const feedback = ui.message || waitNote
-    ? '<p class="muted small" data-testid="suno-feedback">' + escapeHtml(ui.message || waitNote) + '</p>'
+  const waitNote = sendingLogs ? SEND_LOGS_PENDING : (pending === 'wait' || (pending && ui.awaitingAck) ? pendingLabel('wait', s.host) : '');
+  const logsNote = sendingLogs ? '' : logsStatusCopy(s, now);
+  const feedbackText = ui.message || waitNote || logsNote;
+  const feedback = feedbackText
+    ? '<p class="muted small" data-testid="suno-feedback">' + escapeHtml(feedbackText) + '</p>'
     : '';
   const offline = stale ? '<p class="muted small" data-testid="suno-offline">' + escapeHtml(offlineCopy(s, now)) + '</p>' : '';
   return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
@@ -348,7 +423,7 @@ export function renderExporterConnected(status, ui = {}) {
     '</dl>' +
     feedback +
     '<div class="row-btns" data-testid="suno-actions">' + actions + refreshBtn() + '</div>' +
-    '<p class="muted small" data-testid="suno-controls-help">Pause, Resume, Start, Stop and Restart control the exporter on the Surface. Refresh checks for the latest progress.</p>' +
+    '<p class="muted small" data-testid="suno-controls-help">Pause, Resume, Start, Stop and Restart control the exporter on the Surface. Send Logs shares the latest exporter log with MusicManager. Refresh checks for the latest progress.</p>' +
     (logs.length ? '<details class="sx-fold" data-testid="suno-log"' + logOpen + '><summary>Recent activity</summary><pre class="sx-log" data-testid="suno-log-body">' + escapeHtml(logs.join('\n')) + '</pre></details>' : '') +
     (failed.length ? '<details class="sx-fold" data-testid="suno-failed"' + failOpen + '><summary>Failed (' + failed.length + ')</summary><ul class="sx-failed" data-testid="suno-failed-list">' +
       failed.map((f) => '<li><b>' + escapeHtml(str(f.title) || str(f.id) || 'Song') + '</b><span class="muted small">' + escapeHtml(str(f.error) || 'Failed') + '</span></li>').join('') +

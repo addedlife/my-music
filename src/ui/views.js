@@ -10,7 +10,7 @@ import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
 import { APP_VERSION, releaseLabel } from '../version.js';
 import { attachPullToRefresh } from './pullRefresh.js';
-import { ACK_POLL_MS, ACK_WAIT_MS, POLL_MS, createExporterPoller, pendingLabel, readExporterHeartbeat, renderExporterPanel, writeExporterCommand } from '../suno/exporter.js';
+import { ACK_POLL_MS, ACK_WAIT_MS, POLL_MS, SEND_LOGS_PENDING, commandResultMessage, createExporterPoller, pendingLabel, readExporterHeartbeat, renderExporterPanel, sendLogsConfirmed, writeExporterCommand } from '../suno/exporter.js';
 import { renderProxySignInPanel } from './proxySignIn.js';
 
 // A view that rebuilds its HTML on background updates (sync, downloads, thumbnails, edits) must not throw the
@@ -348,7 +348,7 @@ function stat(label, value, id) { return '<div class="stat" data-testid="stat-' 
 
 // ---------------- Settings (was Offline & Sync) ----------------
 export function offlineView(ctx, root) {
-  const suno = { kind: null, status: null, pending: '', awaitingAck: false, pendingId: '', message: '', logOpen: false, failedOpen: false };
+  const suno = { kind: null, status: null, pending: '', awaitingAck: false, pendingId: '', pendingAction: '', pendingAt: '', logsSentAtBefore: '', logsStatusBefore: '', message: '', logOpen: false, failedOpen: false };
   const proxyUi = { manualOpen: false, tokenValue: '' };
   let alive = true;
   let ackTimer = 0;
@@ -356,18 +356,36 @@ export function offlineView(ctx, root) {
     const panel = root.querySelector('[data-testid="suno-exporter"]');
     if (panel) panel.innerHTML = renderExporterPanel(suno);
   };
+  const finishSunoCommand = (message) => {
+    suno.awaitingAck = false;
+    suno.pending = '';
+    suno.pendingId = '';
+    suno.pendingAction = '';
+    suno.pendingAt = '';
+    suno.message = message;
+    poller.setIntervalMs(POLL_MS);
+    if (ackTimer) { clearTimeout(ackTimer); ackTimer = 0; }
+  };
   const applyHeartbeat = (result) => {
     if (!alive) return;
     suno.kind = result.kind;
     suno.status = result.status || null;
     if (result.kind === 'error') suno.error = result.error;
-    if (suno.awaitingAck && suno.pendingId && result.status && result.status.lastCommandAck && result.status.lastCommandAck.id === suno.pendingId) {
-      suno.awaitingAck = false;
-      suno.pending = '';
-      suno.message = result.status.lastCommandAck.message || 'Done';
-      suno.pendingId = '';
-      poller.setIntervalMs(POLL_MS);
-      if (ackTimer) { clearTimeout(ackTimer); ackTimer = 0; }
+    if (suno.awaitingAck && result.status) {
+      const ack = result.status.lastCommandAck;
+      const ackMatch = !!(suno.pendingId && ack && ack.id === suno.pendingId);
+      const logsMatch = suno.pendingAction === 'send_logs' && sendLogsConfirmed(result.status, {
+        pendingId: suno.pendingId,
+        pendingAt: suno.pendingAt,
+        previousSentAt: suno.logsSentAtBefore,
+        previousStatus: suno.logsStatusBefore,
+      });
+      if (ackMatch || logsMatch) {
+        const action = suno.pendingAction || (ack && ack.action) || '';
+        finishSunoCommand(action === 'send_logs'
+          ? commandResultMessage(ackMatch ? ack : { action: 'send_logs', status: 'ok' }, result.status)
+          : ((ack && ack.message) || 'Done'));
+      }
     }
     paintSuno();
   };
@@ -426,27 +444,33 @@ export function offlineView(ctx, root) {
   };
   const runSunoAction = async (action) => {
     if (suno.pending || suno.awaitingAck) return;
-    suno.pending = action; suno.awaitingAck = false; suno.message = ''; paintSuno();
+    suno.pending = action; suno.awaitingAck = false; suno.pendingAction = action; suno.message = action === 'send_logs' ? SEND_LOGS_PENDING : '';
+    suno.logsSentAtBefore = (suno.status && suno.status.lastLogsSentAt) || '';
+    suno.logsStatusBefore = (suno.status && suno.status.lastLogsStatus) || '';
+    paintSuno();
     try {
       const cmd = await writeExporterCommand(ctx.adapter, action);
       if (!alive) return;
       suno.pendingId = cmd.id;
+      suno.pendingAt = cmd.requestedAt;
       suno.pending = 'wait';
       suno.awaitingAck = true;
-      suno.message = pendingLabel('wait', suno.status && suno.status.host);
+      suno.message = action === 'send_logs' ? SEND_LOGS_PENDING : pendingLabel('wait', suno.status && suno.status.host);
       paintSuno();
       poller.setIntervalMs(ACK_POLL_MS);
       poller.poll();
       ackTimer = setTimeout(() => {
         if (!alive || !suno.awaitingAck) return;
-        suno.awaitingAck = false; suno.pending = ''; suno.pendingId = '';
-        suno.message = ((suno.status && suno.status.host) || 'The Surface') + ' has not responded yet';
+        const host = (suno.status && suno.status.host) || 'The Surface';
+        const timedOutLogs = suno.pendingAction === 'send_logs';
+        suno.awaitingAck = false; suno.pending = ''; suno.pendingId = ''; suno.pendingAction = ''; suno.pendingAt = '';
+        suno.message = timedOutLogs ? host + ' has not sent the logs yet' : host + ' has not responded yet';
         poller.setIntervalMs(POLL_MS);
         paintSuno();
       }, ACK_WAIT_MS);
     } catch (err) {
       if (!alive) return;
-      suno.pending = ''; suno.awaitingAck = false; suno.pendingId = '';
+      suno.pending = ''; suno.awaitingAck = false; suno.pendingId = ''; suno.pendingAction = ''; suno.pendingAt = '';
       suno.message = (err && err.message) || 'Could not send that request to the Surface';
       toast(suno.message, { kind: 'err' });
       paintSuno();
