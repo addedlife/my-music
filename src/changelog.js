@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.14.0',
+    notes: [
+      'Google Drive stays signed in across iPhone app restarts. MusicMan refreshes the Drive token from a saved persistent session, so the hourly reconnect popup stays away.',
+      'Open a pairing link once, or paste the session token in Settings under Persistent Drive Sign-In. Disconnect there to unlink this device.',
+    ],
+  },
+  {
     version: '2.13.0',
     notes: [
       'Just-added dots use the Drive upload time, so newly exported songs get the orange mark even when the Suno created date is older.',

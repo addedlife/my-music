@@ -1,6 +1,10 @@
 import { AuthRequiredError, DriveError, EditAccessError, abortableSleep, backoffDelay } from './adapter.js';
 import { preparePlayableBlob } from '../audio/audioBlob.js';
 import { TOKEN_KEY, TOKEN_REFRESH_AHEAD_MS, parseStoredToken, tokenUsable, tokenFresh, writeStoredToken, clearStoredToken } from './tokenSession.js';
+import {
+  DEFAULT_PROXY_BASE, readProxySession, hasProxySession as storedProxySession, hydrateProxySession as loadProxySession,
+  saveProxySessionEverywhere, clearProxySessionEverywhere, clearProxySession, proxyUrl,
+} from './proxySession.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
@@ -70,10 +74,37 @@ export class GoogleDriveAdapter extends EventTarget {
     this.mp3FolderId = null;
     this.authRestoring = false;
     this._silent = null;
+    this._proxy = null;
     this._refreshTimer = 0;
+    this.proxySessionToken = '';
+    this.proxyBase = DEFAULT_PROXY_BASE;
     // The token lives in localStorage so closing, refreshing or suspending the installed app
     // (iOS PWA) does not wipe a token that is still valid. sessionStorage is migrated once.
     this.restoreStoredToken();
+    this.restoreProxySession();
+  }
+  restoreProxySession() {
+    const s = readProxySession();
+    this.proxySessionToken = s.sessionToken;
+    this.proxyBase = s.proxyBase;
+    return !!this.proxySessionToken;
+  }
+  hasProxySession() { return !!this.proxySessionToken || storedProxySession(); }
+  async hydrateProxySession() {
+    const s = await loadProxySession();
+    this.proxySessionToken = s.sessionToken;
+    this.proxyBase = s.proxyBase;
+    return !!this.proxySessionToken;
+  }
+  async saveProxySession(sessionToken, proxyBase) {
+    const ok = await saveProxySessionEverywhere({ sessionToken, proxyBase: proxyBase || this.proxyBase || DEFAULT_PROXY_BASE });
+    this.restoreProxySession();
+    return ok;
+  }
+  async clearProxySession() {
+    this.proxySessionToken = '';
+    this.proxyBase = DEFAULT_PROXY_BASE;
+    await clearProxySessionEverywhere();
   }
   restoreStoredToken() {
     try {
@@ -101,8 +132,8 @@ export class GoogleDriveAdapter extends EventTarget {
   preload() { if (this.isConfigured()) loadGis().catch(() => {}); }
   consented() {
     try {
-      return localStorage.getItem('dmp:consented') === '1' || !!localStorage.getItem(HINT_KEY) || !!parseStoredToken(localStorage.getItem(TOKEN_KEY));
-    } catch { return false; }
+      return this.hasProxySession() || localStorage.getItem('dmp:consented') === '1' || !!localStorage.getItem(HINT_KEY) || !!parseStoredToken(localStorage.getItem(TOKEN_KEY));
+    } catch { return this.hasProxySession(); }
   }
 
   applyTokenResponse(resp, { remember = true } = {}) {
@@ -152,18 +183,78 @@ export class GoogleDriveAdapter extends EventTarget {
     return loadGis().then(start);
   }
 
+  // Ask the persistent proxy for a fresh Drive access token. Concurrent callers share one request.
+  proxyRefresh() {
+    if (this._proxy) return this._proxy;
+    this._proxy = this._proxyRefreshOnce().finally(() => { this._proxy = null; });
+    return this._proxy;
+  }
+  async _proxyRefreshOnce() {
+    await this.hydrateProxySession();
+    const session = this.proxySessionToken;
+    if (!session) return { ok: false, reason: 'none' };
+    let res;
+    try {
+      res = await fetch(proxyUrl(this.proxyBase, '/token'), {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + session, 'Content-Type': 'application/json' },
+      });
+    } catch {
+      return { ok: false, reason: 'network' };
+    }
+    if (res.status === 401) {
+      await this.clearProxySession();
+      return { ok: false, reason: 'unauthorized' };
+    }
+    if (!res.ok) return { ok: false, reason: 'http' };
+    let body = null;
+    try { body = await res.json(); } catch { return { ok: false, reason: 'http' }; }
+    if (!body || !body.access_token) return { ok: false, reason: 'http' };
+    this.applyTokenResponse(body, { remember: true });
+    return { ok: true };
+  }
+  async revokeProxySession() {
+    await this.hydrateProxySession();
+    const session = this.proxySessionToken;
+    const base = this.proxyBase;
+    this.proxySessionToken = '';
+    this.proxyBase = DEFAULT_PROXY_BASE;
+    clearProxySession();
+    if (session) {
+      try {
+        await fetch(proxyUrl(base, '/revoke'), {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + session, 'Content-Type': 'application/json' },
+        });
+      } catch {}
+    }
+    await clearProxySessionEverywhere();
+  }
+
+  // Prefer the persistent proxy when a session is saved. GIS prompt:'none' is the fallback.
   // GIS token client: no refresh token in the browser. prompt:'none' asks Google for a new
   // access token from the existing Google session, with no account picker or consent screen.
   silentRefresh() {
-    if (!this.isConfigured() || !this.consented()) return Promise.resolve(false);
     if (this.hasValidToken() && tokenFresh(this.token, this.tokenExpiry)) return Promise.resolve(true);
     if (this._silent) return this._silent;
-    this._silent = this.connect({ silent: true }).then(() => this.hasValidToken(), () => this.hasValidToken()).finally(() => { this._silent = null; });
+    this._silent = (async () => {
+      await this.hydrateProxySession();
+      if (this.hasProxySession()) {
+        const r = await this.proxyRefresh();
+        if (r.ok) return true;
+        // Offline or a proxy blip: keep the session so the next online launch can refresh.
+        if (r.reason === 'network' || r.reason === 'http') return this.hasValidToken();
+      }
+      if (!this.isConfigured() || !this.consented()) return this.hasValidToken();
+      try { await this.connect({ silent: true }); } catch {}
+      return this.hasValidToken();
+    })().finally(() => { this._silent = null; });
     return this._silent;
   }
 
   // Reuse a stored token when it is still valid; otherwise try a silent refresh before any prompt.
   async restoreSession() {
+    await this.hydrateProxySession();
     if (this.hasValidToken() && tokenFresh(this.token, this.tokenExpiry)) return true;
     if (this.hasValidToken() && !this.consented()) return true;
     this.authRestoring = !this.hasValidToken();
@@ -179,6 +270,7 @@ export class GoogleDriveAdapter extends EventTarget {
   }
 
   async ensureAuth() {
+    await this.hydrateProxySession();
     if (this.hasValidToken() && tokenFresh(this.token, this.tokenExpiry)) return true;
     if (this.hasValidToken()) { this.silentRefresh().catch(() => {}); return true; }
     await this.silentRefresh();
@@ -204,8 +296,13 @@ export class GoogleDriveAdapter extends EventTarget {
   disconnect() {
     const t = this.token;
     try { localStorage.removeItem(HINT_KEY); } catch {}
+    this.revokeProxySession().catch(() => {});
     this.clearToken();
     try { if (t && window.google) window.google.accounts.oauth2.revoke(t, () => {}); } catch {}
+  }
+  async disconnectProxy() {
+    await this.revokeProxySession();
+    this.clearToken();
   }
   clearToken() {
     this.token = null; this.tokenExpiry = 0;

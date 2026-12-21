@@ -16,6 +16,7 @@ import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } fr
 import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
 import { mountPlayer } from './ui/player.js';
 import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
+import { consumePairHash } from './drive/proxySession.js';
 import { EditManager } from './edit/editManager.js';
 import { DriveThumbnails } from './drive/thumbnails.js';
 import { openEditSheet } from './ui/editSheet.js';
@@ -29,6 +30,7 @@ const DEMO_MODE = params.get('demo');
 const DEMO = DEMO_MODE === '1' || DEMO_MODE === 'real';
 idb.setDbName(DEMO_MODE === 'real' ? 'dmp-real' : DEMO ? 'dmp-demo' : 'dmp');
 const setupImported = consumeSetupHash();
+const pairImported = DEMO ? '' : consumePairHash();
 const adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
 const sync = new SyncManager({ adapter, store });
 art.attach({ adapter, getTrack: (id) => store.byId.get(id), getInfo: (id) => store.driveInfo.get(id), concurrency: 3 });
@@ -196,6 +198,37 @@ A.connect = async () => {
   catch (e) { toast(e.message || 'Could not connect', { kind: 'err' }); }
   renderBanner();
 };
+A.linkProxySession = async (sessionToken) => {
+  const token = String(sessionToken || '').trim();
+  if (!token) { toast('Paste a session token first', { kind: 'err' }); return false; }
+  if (!adapter.saveProxySession) return false;
+  await adapter.saveProxySession(token);
+  adapter.authRestoring = true;
+  renderBanner();
+  try {
+    const ok = adapter.restoreSession ? await adapter.restoreSession() : adapter.hasValidToken();
+    if (ok && adapter.hasValidToken()) {
+      toast('Persistent Drive sign-in connected');
+      await sync.fullSync();
+      edits.process();
+      return true;
+    }
+    toast('Saved the session, but Drive did not refresh yet', { kind: 'err' });
+    return false;
+  } catch (e) {
+    toast((e && e.message) || 'Could not use that session token', { kind: 'err' });
+    return false;
+  } finally {
+    adapter.authRestoring = false;
+    renderBanner();
+  }
+};
+A.disconnectProxy = async () => {
+  if (adapter.disconnectProxy) await adapter.disconnectProxy();
+  else if (adapter.disconnect) adapter.disconnect();
+  renderBanner();
+  toast('Persistent Drive sign-in disconnected');
+};
 // ---------- song editing ----------
 A.editSong = (id) => openEditSheet(ctx, id);
 const editToast = (st) => {
@@ -359,6 +392,7 @@ async function boot() {
   });
   mountPlayer(ctx);
   renderView();
+  if (!DEMO && adapter.hydrateProxySession) { try { await adapter.hydrateProxySession(); } catch {} }
   if (!DEMO && adapter.isConfigured() && !adapter.hasValidToken() && adapter.consented && adapter.consented()) adapter.authRestoring = true;
   renderBanner();
   ctx.buglog = mountBuglog({ ctx, adapter, version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '', demo: DEMO });
@@ -385,6 +419,7 @@ async function boot() {
   });
 
   if (setupImported) toast('Setup imported — tap Reconnect to sign in');
+  if (pairImported) toast('Persistent Drive sign-in saved');
   adapter.preload();
   const startDrive = async () => {
     if (!DEMO && adapter.restoreSession) {

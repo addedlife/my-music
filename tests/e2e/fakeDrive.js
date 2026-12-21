@@ -28,17 +28,20 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const json = (route, obj) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(obj) });
 
 export class FakeDrive {
-  constructor() { this.files = new Map(); this.ranges = []; this.fullDownloads = []; this.listCalls = 0; this.indexTracks = []; this.indexMod = '2026-12-13T19:54:00.000Z'; this.indexRev = 1; this.extra = null; this.extraMod = '2026-12-13T19:54:00.000Z'; this.downloadDelayMs = 0; }
+  constructor() { this.files = new Map(); this.ranges = []; this.fullDownloads = []; this.listCalls = 0; this.indexTracks = []; this.indexMod = '2026-12-13T19:54:00.000Z'; this.indexRev = 1; this.extra = null; this.extraMod = '2026-12-13T19:54:00.000Z'; this.downloadDelayMs = 0; this.requireToken = ''; this.drive401Once = false; this._drive401Used = false; }
   // add (or replace in place, same id) an MP3
   put(id, name, bytes, extra = {}) { const prev = this.files.get(id); const rev = prev ? prev.rev + 1 : 0; this.files.set(id, { id, name, bytes, rev, createdTime: extra.createdTime || (prev && prev.createdTime) || '2026-12-13T19:00:00.000Z', modifiedTime: extra.modifiedTime || ('2026-12-13T19:3' + rev + ':00.000Z'), md5Checksum: 'md5-' + id + '-' + rev }); }
   setExtra(data, modifiedTime) { this.extra = data; this.extraMod = modifiedTime || new Date().toISOString(); }
   indexJson() { return { version: 1, generatedAt: this.indexMod, count: this.indexTracks.length, tracks: this.indexTracks }; }
   addToIndex(id, title, size, n) { this.indexTracks.push({ fileId: id, songId: 's-' + id, title, created: '2026-12-13 10:0' + n, durationSec: 200, durationText: '3:20', model: 'Test', style: 'test style', lyrics: 'la la', instrumental: false, archive: 'Test Archive', filename: id + '.mp3', size }); }
-  async install(page) {
+  async install(page, opts = {}) {
     await page.route('https://accounts.google.com/**', (r) => r.abort());
     await page.route('https://www.googleapis.com/**', async (route) => {
       const req = route.request(); const url = new URL(req.url());
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+      const auth = String(req.headers()['authorization'] || '');
+      if (this.drive401Once && !this._drive401Used) { this._drive401Used = true; return route.fulfill({ status: 401, headers: CORS, body: 'expired' }); }
+      if (this.requireToken && auth !== 'Bearer ' + this.requireToken) return route.fulfill({ status: 401, headers: CORS, body: 'unauthorized' });
       const m = /\/files\/([^/?]+)$/.exec(url.pathname);
       if (req.method() !== 'GET') return json(route, { id: 'app-file', modifiedTime: '2026-12-13T20:00:00.000Z' });
       if (!m) { // list
@@ -67,9 +70,10 @@ export class FakeDrive {
       if (this.downloadDelayMs) await new Promise((r) => setTimeout(r, this.downloadDelayMs));
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'audio/mpeg', 'content-length': String(f.bytes.length) }, body: f.bytes });
     });
-    await page.addInitScript(() => {
+    await page.addInitScript((opts) => {
       localStorage.setItem('dmp:config', JSON.stringify({ clientId: 'test.apps.googleusercontent.com', folderId: 'root1' }));
-      sessionStorage.setItem('dmp:token', JSON.stringify({ token: 'fake', expiry: Date.now() + 3600e3 }));
-    });
+      if (!opts || opts.token !== false) sessionStorage.setItem('dmp:token', JSON.stringify({ token: (opts && opts.accessToken) || 'fake', expiry: Date.now() + 3600e3 }));
+      if (opts && opts.sessionToken) localStorage.setItem('dmp:proxySession', opts.sessionToken);
+    }, opts);
   }
 }

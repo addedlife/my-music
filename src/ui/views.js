@@ -345,6 +345,9 @@ export function offlineView(ctx, root) {
     const [est, lru, persisted, pinnedBytes] = await Promise.all([idb.storageEstimate(), idb.lruInfo(), idb.isPersisted(), idb.pinnedSize()]);
     const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
     const conn = ad.kind === 'mock' ? '<span class="dot ok"></span>Demo library (no Google account)' : !ad.isConfigured() ? '<span class="dot"></span>Not set up' : ad.hasValidToken() ? '<span class="dot ok"></span>Connected to Google Drive' : '<span class="dot warn"></span>Signed out — your library still works offline';
+    const proxyOn = ad.kind !== 'mock' && ad.hasProxySession && ad.hasProxySession();
+    const proxyStatus = proxyOn ? '<span class="dot ok"></span>Connected via persistent proxy' : '<span class="dot"></span>Not linked';
+    const proxyPanel = ad.kind === 'mock' ? '' : '<section class="panel"><h2 class="sec-h">' + icon('link', 18) + 'Persistent Drive Sign-In</h2><p class="conn" data-testid="proxy-status">' + proxyStatus + '</p><p class="muted small">Keeps this iPhone signed in to Google Drive for weeks. Paste a session token if you were not opened from a pairing link.</p><label class="lbl">Session token<input class="field" data-testid="proxy-token" placeholder="Paste session token" autocomplete="off" spellcheck="false"></label><div class="row-btns"><button class="btn primary sm" data-o="proxy-save" data-testid="proxy-save">Save session token</button>' + (proxyOn ? '<button class="btn ghost sm" data-o="proxy-disconnect" data-testid="proxy-disconnect">Disconnect</button>' : '') + '</div></section>';
     const syncLabel = { idle: 'Not synced yet', ok: 'Up to date', syncing: sync.message || 'Syncing…', error: 'Error: ' + sync.message, auth: 'Reconnect to sync', offline: 'Offline — will sync later' }[sync.state] || '';
     const dlPct = prog.total ? (prog.fraction != null ? prog.fraction : ((prog.done + prog.failed) / prog.total)) * 100 : 0;
     const dlBytes = prog.running && (prog.bytesReceived || prog.bytesTotal) ? ' · ' + fmtBytes(prog.bytesReceived || 0) + (prog.bytesTotal ? ' / ' + fmtBytes(prog.bytesTotal) : '') : '';
@@ -353,6 +356,7 @@ export function offlineView(ctx, root) {
         (ad.kind !== 'mock' && ad.isConfigured() && !ad.hasValidToken() ? '<button class="btn primary sm" data-o="connect" data-testid="connect">Connect Google Drive</button>' : '') +
         (ad.kind !== 'mock' && ad.hasValidToken() ? '<button class="btn ghost sm" data-o="disconnect">Sign out</button>' : '') +
         '<button class="btn tonal sm" data-o="setup" data-testid="open-setup">' + icon('settings', 16) + 'Setup</button></div></section>' +
+      proxyPanel +
       editsPanel(ctx) +
       thumbsPanel(ctx) +
       '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays & playlists sync through player-state.json in your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
@@ -372,6 +376,8 @@ export function offlineView(ctx, root) {
     const b = e.target.closest('[data-o]'); if (!b) return;
     const a = b.dataset.o; const A = ctx.actions;
     if (a === 'connect') A.connect();
+    else if (a === 'proxy-save') { const inp = root.querySelector('[data-testid="proxy-token"]'); await A.linkProxySession(inp && inp.value); render(); }
+    else if (a === 'proxy-disconnect') { await A.disconnectProxy(); render(); }
     else if (a === 'edits-allow') A.allowEditing();
     else if (a === 'edits-signin') A.connect();
     else if (a === 'edits-retry') ctx.edits.process();

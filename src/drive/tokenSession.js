@@ -1,6 +1,7 @@
 // Persist and judge the Google Drive access token across reloads and PWA restarts.
 // GIS browser tokens last about an hour and have no refresh token; a still-valid
-// stored token is reused as-is, and a silent GIS refresh is attempted only after that.
+// stored token is reused as-is. When a persistent proxy session is saved, a silent
+// POST /token refresh runs first. GIS prompt:'none' is the fallback after that.
 
 export const TOKEN_KEY = 'dmp:token';
 export const TOKEN_REFRESH_AHEAD_MS = 5 * 60 * 1000;
