@@ -47,6 +47,8 @@ test('Settings Suno Exporter shows the Drive heartbeat, progress, songs, actions
   await expect(card.getByTestId('suno-pause')).toBeVisible();
   await expect(card.getByTestId('suno-stop')).toBeVisible();
   await expect(card.getByTestId('suno-restart')).toBeVisible();
+  await expect(card.getByTestId('suno-send_logs')).toBeVisible();
+  await expect(card.getByTestId('suno-send_logs')).toHaveText('Send Logs');
   await expect(card.getByTestId('suno-retry_failed')).toHaveCount(0);
   await expect(card).not.toContainText('Retry Failed');
   await expect(card.getByTestId('suno-refresh')).toBeVisible();
@@ -103,6 +105,32 @@ test('Pause writes exporter-command.json and clears pending when lastCommandAck 
   await expect(page.getByTestId('suno-state')).toHaveText('Paused', { timeout: 8000 });
   await expect(page.getByTestId('suno-resume')).toBeVisible();
   await expect(page.getByTestId('suno-feedback')).toContainText('Paused');
+});
+
+test('Send Logs writes exporter-command.json, shows Sending logs, and confirms from lastLogsSentAt', async ({ page }) => {
+  await bootSettings(page);
+  await seedStatus(page, runningStatus({ state: 'paused', running: false, paused: true }));
+  await page.getByTestId('suno-refresh').click();
+  await expect(page.getByTestId('suno-state')).toHaveText('Paused');
+  await expect(page.getByTestId('suno-send_logs')).toBeVisible();
+  await expect(page.getByTestId('suno-send_logs')).toBeEnabled();
+  await page.getByTestId('suno-send_logs').click();
+  await expect(page.getByTestId('suno-feedback')).toHaveText('Sending logs…');
+  await expect(page.getByTestId('suno-send_logs')).toBeDisabled();
+  await expect.poll(async () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), COMMAND_KEY)).toMatchObject({ action: 'send_logs', source: 'musicman-settings' });
+  const cmd = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), COMMAND_KEY);
+  expect(cmd.id).toMatch(/^cmd-/);
+  expect(cmd.requestedAt).toBeTruthy();
+  const sentAt = new Date(Date.now() - 120000).toISOString();
+  await seedStatus(page, runningStatus({
+    state: 'paused', running: false, paused: true,
+    lastCommandAck: { id: cmd.id, action: 'send_logs', status: 'ok', message: 'Logs sent', handledAt: new Date().toISOString() },
+    lastLogsSentAt: sentAt,
+    lastLogsStatus: 'ok',
+  }));
+  await expect(page.getByTestId('suno-feedback')).toContainText('Logs sent to MusicManager', { timeout: 8000 });
+  await expect(page.getByTestId('suno-feedback')).toContainText('2m ago');
+  await expect(page.getByTestId('suno-send_logs')).toBeEnabled();
 });
 
 test('Suno Exporter polling stops when leaving Settings', async ({ page }) => {

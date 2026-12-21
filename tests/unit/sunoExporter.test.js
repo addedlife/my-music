@@ -4,6 +4,7 @@ import {
   isHeartbeatStale, offlineCopy, displayState, primaryControl, visibleActions, makeCommand,
   renderExporterConnected, renderExporterWaiting, renderExporterDisconnected, renderExporterPanel,
   createExporterPoller, readExporterHeartbeat, writeExporterCommand, CONNECT_COPY, WAITING_COPY, STALE_MS,
+  logsStatusCopy, logsStatusFailed, sendLogsConfirmed, commandResultMessage, pendingLabel, LOGS_SENT_COPY, LOGS_ERROR_COPY, SEND_LOGS_PENDING,
 } from '../../src/suno/exporter.js';
 
 const sample = {
@@ -53,11 +54,30 @@ describe('suno exporter formatting and heartbeat', () => {
   it('picks Pause, Resume or Start and builds a Drive command payload', () => {
     expect(primaryControl({ state: 'running' })).toMatchObject({ action: 'pause' });
     expect(primaryControl({ state: 'paused' })).toMatchObject({ action: 'resume' });
-    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop', 'restart']);
+    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop', 'restart', 'send_logs']);
     expect(visibleActions(normalizeStatus(sample)).map((a) => a.label)).not.toContain('Retry Failed');
+    expect(visibleActions(normalizeStatus({ ...sample, state: 'paused', running: false, paused: true })).map((a) => a.action)).toEqual(['resume', 'stop', 'restart', 'send_logs']);
+    expect(visibleActions(normalizeStatus({ ...sample, state: 'stopped', running: false, paused: false })).map((a) => a.action)).toEqual(['start', 'restart', 'send_logs']);
     expect(makeCommand('pause', 1700000000000)).toEqual({
       id: 'cmd-1700000000000', action: 'pause', requestedAt: '2023-11-14T22:13:20.000Z', source: 'musicman-settings',
     });
+    expect(makeCommand('send_logs', 1700000000000)).toEqual({
+      id: 'cmd-1700000000000', action: 'send_logs', requestedAt: '2023-11-14T22:13:20.000Z', source: 'musicman-settings',
+    });
+    expect(pendingLabel('send_logs')).toBe(SEND_LOGS_PENDING);
+  });
+  it('formats lastLogsSentAt and lastLogsStatus in plain English', () => {
+    const sent = normalizeStatus({ ...sample, lastLogsSentAt: '2026-12-21T04:16:00Z', lastLogsStatus: 'ok' });
+    expect(sent.lastLogsSentAt).toBe('2026-12-21T04:16:00Z');
+    expect(logsStatusCopy(sent, Date.parse('2026-12-21T04:18:00Z'))).toBe('Logs sent to MusicManager · 2m ago');
+    expect(logsStatusFailed('error')).toBe(true);
+    expect(logsStatusFailed({ status: 'failed', message: 'disk full' })).toBe(true);
+    expect(logsStatusCopy(normalizeStatus({ ...sample, lastLogsStatus: 'error' }))).toBe(LOGS_ERROR_COPY);
+    expect(commandResultMessage({ action: 'send_logs', status: 'ok' }, sent, Date.parse('2026-12-21T04:18:00Z'))).toBe(LOGS_SENT_COPY + ' · 2m ago');
+    expect(commandResultMessage({ action: 'send_logs', status: 'error' }, sent)).toBe(LOGS_ERROR_COPY);
+    expect(sendLogsConfirmed(normalizeStatus({ ...sample, lastCommandAck: { id: 'cmd-9', action: 'send_logs', status: 'ok' } }), { pendingId: 'cmd-9' })).toBe(true);
+    expect(sendLogsConfirmed(normalizeStatus({ ...sample, lastLogsSentAt: '2026-12-21T04:18:01Z' }), { pendingAt: '2026-12-21T04:18:00Z', previousSentAt: '' })).toBe(true);
+    expect(sendLogsConfirmed(normalizeStatus({ ...sample, lastLogsSentAt: '2026-12-21T04:10:00Z' }), { pendingAt: '2026-12-21T04:18:00Z', previousSentAt: '2026-12-21T04:10:00Z' })).toBe(false);
   });
 });
 
@@ -70,6 +90,8 @@ describe('suno exporter markup', () => {
     expect(html).toContain('8.6%');
     expect(html).toContain('Heading West!');
     expect(html).toContain('data-suno="pause"');
+    expect(html).toContain('data-suno="send_logs"');
+    expect(html).toContain('Send Logs');
     expect(html).toContain('data-suno="refresh"');
     expect(html).toContain('Recent activity');
     expect(html).toContain('line 25');
@@ -80,6 +102,21 @@ describe('suno exporter markup', () => {
     expect(html).not.toContain('suno-retry_failed');
     expect(html).not.toContain('heartbeat');
     expect(html).not.toContain('127.0.0.1');
+  });
+  it('shows Send Logs while paused or stopped, Sending logs while in flight, and the sent confirmation', () => {
+    const paused = renderExporterConnected({ ...sample, state: 'paused', running: false, paused: true }, { now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(paused).toContain('data-suno="send_logs"');
+    expect(paused).toContain('data-suno="resume"');
+    const stopped = renderExporterConnected({ ...sample, state: 'stopped', running: false, paused: false }, { now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(stopped).toContain('data-suno="send_logs"');
+    expect(stopped).toContain('data-suno="start"');
+    const sending = renderExporterConnected(sample, { pending: 'wait', pendingAction: 'send_logs', awaitingAck: true, message: SEND_LOGS_PENDING, now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(sending).toContain('Sending logs…');
+    expect(sending).toMatch(/data-testid="suno-send_logs"[^>]*disabled/);
+    const sent = renderExporterConnected({ ...sample, lastLogsSentAt: '2026-12-21T04:16:20Z', lastLogsStatus: 'ok' }, { now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(sent).toContain('Logs sent to MusicManager · 2m ago');
+    const failed = renderExporterConnected({ ...sample, lastLogsStatus: 'error' }, { now: Date.parse('2026-12-21T04:18:20Z') });
+    expect(failed).toContain(LOGS_ERROR_COPY);
   });
   it('shows live and average active rates, and falls back to ratePerHour', () => {
     const live = renderExporterConnected({ ...sample, currentRatePerHour: 31, avgActiveRatePerHour: 28, activeMinutes: 142 }, { now: Date.parse('2026-12-21T04:18:20Z') });
@@ -127,6 +164,9 @@ describe('suno exporter Drive reads, writes and polling', () => {
     const cmd = await writeExporterCommand(adapter, 'pause', 42);
     expect(cmd).toMatchObject({ id: 'cmd-42', action: 'pause', source: 'musicman-settings' });
     expect(writes).toEqual([{ obj: cmd, id: 'cmdfile' }]);
+    const logs = await writeExporterCommand(adapter, 'send_logs', 99);
+    expect(logs).toMatchObject({ id: 'cmd-99', action: 'send_logs', source: 'musicman-settings' });
+    expect(writes[1]).toEqual({ obj: logs, id: 'cmdfile' });
   });
   it('does not overlap polls, can speed up while waiting for an ack, and stop ends polling', async () => {
     vi.useFakeTimers();
