@@ -17,7 +17,7 @@ test('the fourth tab is Settings with a gear icon, and the screen is titled Sett
   await expect(page.getByTestId('view-offline').locator('h1')).toHaveText('Settings');
   await expect(page.locator('body')).not.toContainText('Offline & Sync');
   // everything that was on the old screen is still there
-  for (const t of ['Google Drive', 'Song edits', 'Sync', 'Downloads', 'Storage', 'Auto-cache', 'About', 'Backup']) await expect(page.locator('.o-grid')).toContainText(t);
+  for (const t of ['Google Drive', 'Song edits', 'Sync', 'Suno Exporter', 'Downloads', 'Storage', 'Auto-cache', 'About', 'Backup']) await expect(page.locator('.o-grid')).toContainText(t);
 });
 
 test('Settings stays where you scrolled while background progress updates redraw it', async ({ page }) => {
@@ -43,7 +43,7 @@ test('Settings stays where you scrolled while background progress updates redraw
     expect((await metrics(page)).top, 'after progress tick ' + i).toBe(150);
   }
   // a real background download run, which reports progress per song
-  await page.getByTestId('dl-all').click();
+  await page.getByTestId('dl-all').evaluate((b) => b.click());
   await page.waitForTimeout(2500);
   expect((await metrics(page)).top).toBe(150);
   await scrollTo(page, 260);

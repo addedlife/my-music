@@ -10,6 +10,7 @@ import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
 import { APP_VERSION, releaseLabel } from '../version.js';
 import { attachPullToRefresh } from './pullRefresh.js';
+import { ACK_POLL_MS, ACK_WAIT_MS, POLL_MS, createExporterPoller, pendingLabel, readExporterHeartbeat, renderExporterPanel, writeExporterCommand } from '../suno/exporter.js';
 
 // A view that rebuilds its HTML on background updates (sync, downloads, thumbnails, edits) must not throw the
 // reader back to the top: remember the scroll position and put it back on the new scroller.
@@ -346,10 +347,45 @@ function stat(label, value, id) { return '<div class="stat" data-testid="stat-' 
 
 // ---------------- Settings (was Offline & Sync) ----------------
 export function offlineView(ctx, root) {
+  const suno = { kind: null, status: null, pending: '', awaitingAck: false, pendingId: '', message: '', logOpen: false, failedOpen: false };
+  let alive = true;
+  let ackTimer = 0;
+  const paintSuno = () => {
+    const panel = root.querySelector('[data-testid="suno-exporter"]');
+    if (panel) panel.innerHTML = renderExporterPanel(suno);
+  };
+  const applyHeartbeat = (result) => {
+    if (!alive) return;
+    suno.kind = result.kind;
+    suno.status = result.status || null;
+    if (result.kind === 'error') suno.error = result.error;
+    if (suno.awaitingAck && suno.pendingId && result.status && result.status.lastCommandAck && result.status.lastCommandAck.id === suno.pendingId) {
+      suno.awaitingAck = false;
+      suno.pending = '';
+      suno.message = result.status.lastCommandAck.message || 'Command applied';
+      suno.pendingId = '';
+      poller.setIntervalMs(POLL_MS);
+      if (ackTimer) { clearTimeout(ackTimer); ackTimer = 0; }
+    }
+    paintSuno();
+  };
+  const poller = createExporterPoller({
+    intervalMs: POLL_MS,
+    read: () => readExporterHeartbeat(ctx.adapter),
+    onResult: applyHeartbeat,
+  });
+  const syncPolling = () => {
+    if (!alive) return;
+    if (document.visibilityState === 'hidden') poller.stop();
+    else poller.start();
+  };
+  const onVis = () => syncPolling();
+  document.addEventListener('visibilitychange', onVis);
   const render = async () => {
     const sync = ctx.sync.status; const ad = ctx.adapter;
     const prog = ctx.downloads.progress();
     const [est, lru, persisted, pinnedBytes] = await Promise.all([idb.storageEstimate(), idb.lruInfo(), idb.isPersisted(), idb.pinnedSize()]);
+    if (!alive) return;
     const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
     const conn = ad.kind === 'mock' ? '<span class="dot ok"></span>Demo library (no Google account)' : !ad.isConfigured() ? '<span class="dot"></span>Not set up' : ad.hasValidToken() ? '<span class="dot ok"></span>Connected to Google Drive' : '<span class="dot warn"></span>Signed out — your library still works offline';
     const proxyOn = ad.kind !== 'mock' && ad.hasProxySession && ad.hasProxySession();
@@ -367,6 +403,7 @@ export function offlineView(ctx, root) {
       editsPanel(ctx) +
       thumbsPanel(ctx) +
       '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays & playlists sync through player-state.json in your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
+      '<section class="panel span2" data-testid="suno-exporter">' + renderExporterPanel(suno) + '</section>' +
       '<section class="panel span2"><h2 class="sec-h">' + icon('download', 18) + 'Downloads</h2><p class="muted"><b data-testid="offline-count">' + ctx.store.offline.size + '</b> of ' + ctx.store.tracks.length + ' songs saved on this device (' + fmtBytes(pinnedBytes) + ').</p>' +
         '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + dlBytes + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
         '<div class="row-btns"><button class="btn primary sm" data-o="dl-all" data-testid="dl-all">Download All</button><button class="btn tonal sm" data-o="dl-filtered" data-testid="dl-filtered">Download Library View (' + ctx.actions.currentFilteredIds().length + ')</button><button class="btn tonal sm" data-o="dl-top" data-testid="dl-top">Download Top Rated</button>' + (prog.running ? '<button class="btn ghost sm" data-o="dl-cancel" data-testid="dl-cancel">Cancel</button>' : '') + '<button class="btn danger-ghost sm" data-o="dl-clear" data-testid="dl-clear">Remove All Downloads</button></div>' +
@@ -379,7 +416,47 @@ export function offlineView(ctx, root) {
     keepScroll(root, () => { root.innerHTML = html; });
   };
   render();
+  syncPolling();
+  const refreshSuno = async () => {
+    try { applyHeartbeat(await readExporterHeartbeat(ctx.adapter)); }
+    catch (err) { applyHeartbeat({ kind: 'error', error: err }); }
+  };
+  const runSunoAction = async (action) => {
+    if (suno.pending || suno.awaitingAck) return;
+    suno.pending = action; suno.awaitingAck = false; suno.message = ''; paintSuno();
+    try {
+      const cmd = await writeExporterCommand(ctx.adapter, action);
+      if (!alive) return;
+      suno.pendingId = cmd.id;
+      suno.pending = 'wait';
+      suno.awaitingAck = true;
+      suno.message = pendingLabel('wait', suno.status && suno.status.host);
+      paintSuno();
+      poller.setIntervalMs(ACK_POLL_MS);
+      poller.poll();
+      ackTimer = setTimeout(() => {
+        if (!alive || !suno.awaitingAck) return;
+        suno.awaitingAck = false; suno.pending = ''; suno.pendingId = '';
+        suno.message = 'No response from ' + ((suno.status && suno.status.host) || 'UserSurface') + ' yet';
+        poller.setIntervalMs(POLL_MS);
+        paintSuno();
+      }, ACK_WAIT_MS);
+    } catch (err) {
+      if (!alive) return;
+      suno.pending = ''; suno.awaitingAck = false; suno.pendingId = '';
+      suno.message = (err && err.message) || 'Could not write the exporter command';
+      toast(suno.message, { kind: 'err' });
+      paintSuno();
+    }
+  };
   root.onclick = async (e) => {
+    const sunoBtn = e.target.closest('[data-suno]');
+    if (sunoBtn) {
+      const act = sunoBtn.dataset.suno;
+      if (act === 'refresh') { suno.message = ''; paintSuno(); refreshSuno(); return; }
+      await runSunoAction(act);
+      return;
+    }
     const b = e.target.closest('[data-o]'); if (!b) return;
     const a = b.dataset.o; const A = ctx.actions;
     if (a === 'connect') A.connect();
@@ -405,5 +482,13 @@ export function offlineView(ctx, root) {
     else if (a === 'export') A.exportState();
   };
   root.onchange = (e) => { const i = e.target.closest('[data-testid="import-state"]'); if (i && i.files[0]) { ctx.actions.importState(i.files[0]).then(render); i.value = ''; } };
-  return { onState: () => {}, onLibrary: render, onOffline: render, onSync: render, onDownloads: render };
+  root.addEventListener('toggle', (e) => {
+    const d = e.target; if (!d || d.tagName !== 'DETAILS') return;
+    if (d.dataset.testid === 'suno-log') suno.logOpen = d.open;
+    if (d.dataset.testid === 'suno-failed') suno.failedOpen = d.open;
+  }, true);
+  return {
+    onState: () => {}, onLibrary: render, onOffline: render, onSync: render, onDownloads: render,
+    destroy: () => { alive = false; poller.stop(); if (ackTimer) clearTimeout(ackTimer); document.removeEventListener('visibilitychange', onVis); },
+  };
 }

@@ -21,6 +21,9 @@ const STATE_NAME = 'player-state.json';
 const INDEX_NAME = 'library-index.json';
 const EXTRA_NAME = 'library-extra.json'; // app-owned supplement to library-index.json
 const EXTRA_ID_KEY = 'dmp:extraFileId';
+const EXPORTER_STATUS_NAME = 'exporter-status.json';
+const EXPORTER_COMMAND_NAME = 'exporter-command.json';
+const EXPORTER_COMMAND_ID_KEY = 'dmp:exporterCommandFileId';
 const HINT_KEY = 'dmp:loginHint'; // the signed-in Google account, so reconnect skips the account chooser
 
 let gisPromise = null;
@@ -516,4 +519,32 @@ export class GoogleDriveAdapter extends EventTarget {
   getExtraMeta(opts) { return this.findAppFile(EXTRA_NAME, EXTRA_ID_KEY, opts); }
   async readExtra(id, opts) { return this.downloadJson(id, undefined, opts); }
   writeExtra(obj, id) { return this.writeAppFile(EXTRA_NAME, EXTRA_ID_KEY, obj, id); }
+
+  // exporter-status.json is written by the Surface exporter into the same folder as library-extra.json.
+  // drive.readonly can list and download it. Always look it up fresh so a heartbeat is never stale from cache.
+  async getExporterStatusMeta() {
+    const files = this.useAppData
+      ? await this.listAll("name = '" + EXPORTER_STATUS_NAME + "' and trashed = false", 'id,modifiedTime,md5Checksum', '&spaces=appDataFolder')
+      : await this.listAll("'" + q(this.folderId) + "' in parents and name = '" + EXPORTER_STATUS_NAME + "' and trashed = false", 'id,modifiedTime,md5Checksum');
+    files.sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+    return files[0] || null;
+  }
+  async readExporterStatus(id) { return this.downloadJson(id, undefined, { cacheBust: true }); }
+  getExporterCommandMeta() { return this.findAppFile(EXPORTER_COMMAND_NAME, EXPORTER_COMMAND_ID_KEY, { fresh: true }); }
+  // Create or update exporter-command.json in the music folder. Unlike player-state, a refused write
+  // must not flip the library into appDataFolder: the Surface exporter only watches the music folder.
+  async writeExporterCommand(obj, id) {
+    const body = JSON.stringify(obj);
+    if (id) {
+      const r = await this.json(UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id,modifiedTime', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      localStorage.setItem(EXPORTER_COMMAND_ID_KEY, id);
+      return r;
+    }
+    const boundary = 'dmp' + Math.random().toString(36).slice(2);
+    const meta = { name: EXPORTER_COMMAND_NAME, mimeType: 'application/json', parents: [this.useAppData ? 'appDataFolder' : this.folderId] };
+    const multipart = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + body + '\r\n--' + boundary + '--';
+    const r = await this.json(UPLOAD + '/files?uploadType=multipart&fields=id,modifiedTime', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: multipart });
+    localStorage.setItem(EXPORTER_COMMAND_ID_KEY, r.id);
+    return r;
+  }
 }
