@@ -1,8 +1,8 @@
 :root{--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI",Roboto,"Noto Sans Hebrew","Noto Sans",system-ui,sans-serif;
 --acc:#ff6a3d;--acc2:#ffa63d;--accg:linear-gradient(135deg,#ff7a45,#ff5148 55%,#ff9a3d);--star:#ffb13b;--heart:#ff4d6d;
 --r:14px;--r-lg:22px;--ease:cubic-bezier(.2,.8,.2,1);--row:64px;--nav:236px}
-[data-theme=dark]{--bg:#0e0d10;--bg2:#141317;--surf:rgba(255,255,255,.045);--surf2:rgba(255,255,255,.08);--line:rgba(255,255,255,.08);--txt:#f5f4f6;--mut:#9b98a3;--mut2:#6d6a74;--glass:rgba(22,21,26,.72);--shadow:0 20px 60px rgba(0,0,0,.55);--hover:rgba(255,255,255,.05);color-scheme:dark}
-[data-theme=light]{--bg:#f7f5f2;--bg2:#efece8;--surf:#fff;--surf2:#f1eeea;--line:rgba(20,15,10,.09);--txt:#1b1a1d;--mut:#6c6872;--mut2:#9a96a0;--glass:rgba(255,255,255,.78);--shadow:0 20px 60px rgba(40,30,20,.18);--hover:rgba(0,0,0,.04);color-scheme:light}
+[data-theme=dark]{--bg:#0e0d10;--bg2:#141317;--surf:rgba(255,255,255,.045);--surf2:rgba(255,255,255,.08);--line:rgba(255,255,255,.08);--txt:#f5f4f6;--mut:#9b98a3;--mut2:#6d6a74;--glass:rgba(22,21,26,.72);--menu:rgba(22,21,26,.98);--menu-line:rgba(255,255,255,.18);--shadow:0 20px 60px rgba(0,0,0,.55);--hover:rgba(255,255,255,.05);color-scheme:dark}
+[data-theme=light]{--bg:#f7f5f2;--bg2:#efece8;--surf:#fff;--surf2:#f1eeea;--line:rgba(20,15,10,.09);--txt:#1b1a1d;--mut:#6c6872;--mut2:#9a96a0;--glass:rgba(255,255,255,.78);--menu:rgba(255,255,255,.98);--menu-line:rgba(20,15,10,.16);--shadow:0 20px 60px rgba(40,30,20,.18);--hover:rgba(0,0,0,.04);color-scheme:light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:var(--font);font-size:15px;-webkit-font-smoothing:antialiased;overflow:hidden}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
@@ -264,7 +264,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media (max-width:400px){.seg button{font-size:12.5px;padding:0 2px}}
 @media (pointer:coarse){.style-copy.chip{height:30px;padding:0 12px}}
 /* popover / menu */
-.popover{position:fixed;z-index:40;min-width:200px;max-width:min(320px,92vw);max-height:70vh;overflow-y:auto;background:var(--glass);backdrop-filter:blur(30px) saturate(1.5);-webkit-backdrop-filter:blur(30px) saturate(1.5);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:6px;opacity:0;transform:scale(.96) translateY(-4px);transform-origin:top right;transition:opacity .15s,transform .18s var(--ease)}
+.popover{position:fixed;z-index:40;min-width:200px;max-width:min(320px,92vw);max-height:70vh;overflow-y:auto;background:var(--menu);border:1px solid var(--menu-line);border-radius:16px;box-shadow:0 18px 48px rgba(0,0,0,.42),0 2px 8px rgba(0,0,0,.18);padding:6px;opacity:0;transform:scale(.96) translateY(-4px);transform-origin:top right;transition:opacity .15s,transform .18s var(--ease)}
 .popover.in{opacity:1;transform:none}
 .popover.pad{padding:16px}
 .menu-item{width:100%;display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;font-size:14px;font-weight:550;text-align:left}
@@ -295,6 +295,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .filters-pop h4{margin:0;font-size:15px}
 .filters-pop label,.lbl{display:flex;flex-direction:column;gap:3px;font-size:12.5px;font-weight:650;color:var(--mut)}
 .fp-actions{display:flex;justify-content:space-between}
+.filters-pop .field{background:var(--bg2);border-color:var(--menu-line)}
 .field{height:40px;border-radius:11px;border:1px solid var(--line);background:var(--surf2);color:var(--txt);font:inherit;font-size:15px;padding:0 12px;width:100%}
 textarea.field{padding:12px;height:auto}
 .field.sm{height:34px;font-size:13px}

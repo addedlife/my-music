@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.15.0',
+    notes: [
+      'Library sort has Recently Uploaded, which lists the latest uploads first from each song upload time.',
+      'Sort and Filters menus use a solid background so every option stays easy to read over the song list.',
+    ],
+  },
+  {
     version: '2.14.0',
     notes: [
       'Google Drive stays signed in across iPhone app restarts. MusicMan refreshes the Drive token from a saved persistent session, so the hourly reconnect popup stays away.',
