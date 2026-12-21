@@ -86,6 +86,8 @@ export function demoMp3(track, { png: pngBytes, noCover } = {}) {
 const STATE_KEY = 'dmp-mock-drive:player-state';
 const EXTRA_KEY = 'dmp-mock-drive:library-extra';
 const INDEX_KEY = 'dmp-mock-drive:index';
+const EXPORTER_STATUS_KEY = 'dmp-mock-drive:exporter-status';
+const EXPORTER_COMMAND_KEY = 'dmp-mock-drive:exporter-command';
 
 export class MockDriveAdapter extends EventTarget {
   constructor({ latency = 40, real = false } = {}) {
@@ -102,6 +104,7 @@ export class MockDriveAdapter extends EventTarget {
     this.editAccess = !(typeof location !== 'undefined' && /[?&]noedit=1/.test(location.search)); this.denyEdit = false; this.failNext = 0;
     this.version = this.version || 1; this.modified = new Map(); this.rev = new Map(); this.coverOverride = new Map(); this.created = new Map();
     this.trashed = []; this.trashFailNext = 0;
+    this.exporterReads = 0; this.exporterWrites = [];
   }
   // test hook: pretend the file was replaced in place on Drive (same fileId, new size + modifiedTime) and the index was regenerated
   bumpFile(fileId) {
@@ -257,5 +260,28 @@ export class MockDriveAdapter extends EventTarget {
     const modifiedTime = new Date().toISOString();
     localStorage.setItem(STATE_KEY, JSON.stringify({ modifiedTime, state }));
     return { id: 'mock-state', modifiedTime };
+  }
+  async getExporterStatusMeta() {
+    this.exporterReads++;
+    const raw = localStorage.getItem(EXPORTER_STATUS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return { id: 'mock-exporter-status', modifiedTime: parsed.updatedAt || parsed.modifiedTime || '', md5Checksum: parsed.updatedAt || '' };
+  }
+  async readExporterStatus() {
+    await abortableSleep(this.latency);
+    const raw = localStorage.getItem(EXPORTER_STATUS_KEY);
+    if (!raw) throw new Error('exporter-status.json missing');
+    return JSON.parse(raw);
+  }
+  async getExporterCommandMeta() {
+    const raw = localStorage.getItem(EXPORTER_COMMAND_KEY);
+    return raw ? { id: 'mock-exporter-command', modifiedTime: JSON.parse(raw).requestedAt || '' } : null;
+  }
+  async writeExporterCommand(obj) {
+    await abortableSleep(this.latency);
+    localStorage.setItem(EXPORTER_COMMAND_KEY, JSON.stringify(obj));
+    this.exporterWrites.push(JSON.parse(JSON.stringify(obj)));
+    return { id: 'mock-exporter-command', modifiedTime: obj.requestedAt };
   }
 }

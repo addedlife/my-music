@@ -1,0 +1,338 @@
+// Suno exporter control plane: the Surface writes exporter-status.json into the same Drive folder as
+// library-extra.json, and MusicMan writes exporter-command.json back. No localhost, no CORS.
+import { escapeHtml } from '../utils/normalize.js';
+import { icon } from '../ui/icons.js';
+
+export const STATUS_NAME = 'exporter-status.json';
+export const COMMAND_NAME = 'exporter-command.json';
+export const POLL_MS = 10000;
+export const ACK_POLL_MS = 2500;
+export const ACK_WAIT_MS = 20000;
+export const STALE_MS = 90000;
+export const LOG_TAIL_MAX = 20;
+export const CONNECT_COPY = 'Connect Google Drive to view Suno Exporter status';
+export const WAITING_COPY = 'Waiting for exporter heartbeat…';
+
+const STATES = new Set(['running', 'paused', 'stopping', 'stopped', 'needs_login']);
+const STATE_LABEL = { running: 'Running', paused: 'Paused', stopping: 'Stopping', stopped: 'Stopped', needs_login: 'Needs Login', offline: 'Offline' };
+const STATE_TONE = { running: 'ok', paused: 'warn', stopping: 'warn', stopped: 'idle', needs_login: 'bad', offline: 'idle' };
+const ACTION_PENDING = { pause: 'Sending pause…', resume: 'Sending resume…', start: 'Sending start…', stop: 'Sending stop…', restart: 'Sending restart…', retry_failed: 'Sending retry…' };
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
+
+export function normalizeStatus(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  let state = STATES.has(s.state) ? s.state : '';
+  if (!state) {
+    if (s.stopping) state = 'stopping';
+    else if (s.paused) state = 'paused';
+    else if (s.running) state = 'running';
+    else state = 'stopped';
+  }
+  const counts = s.counts && typeof s.counts === 'object' ? s.counts : {};
+  const current = s.currentSong && typeof s.currentSong === 'object' ? s.currentSong : null;
+  const last = s.lastSynced && typeof s.lastSynced === 'object' ? s.lastSynced : null;
+  const ack = s.lastCommandAck && typeof s.lastCommandAck === 'object' ? s.lastCommandAck : null;
+  return {
+    updatedAt: str(s.updatedAt),
+    host: str(s.host) || 'UserSurface',
+    state,
+    running: !!s.running || state === 'running',
+    paused: !!s.paused || state === 'paused',
+    stopping: !!s.stopping || state === 'stopping',
+    pid: num(s.pid),
+    uptimeSec: num(s.uptimeSec),
+    keepAwake: !!s.keepAwake,
+    downloadsRemaining: num(s.downloadsRemaining),
+    currentSong: current && (current.title || current.id) ? { title: str(current.title), id: str(current.id), phase: str(current.phase) } : null,
+    counts: {
+      done: num(counts.done) ?? 0,
+      total: num(counts.total) ?? 0,
+      remaining: num(counts.remaining) ?? 0,
+      failed: num(counts.failed) ?? 0,
+      percent: num(counts.percent),
+    },
+    ratePerHour: num(s.ratePerHour),
+    etaHours: num(s.etaHours),
+    lastSynced: last && (last.title || last.time) ? { title: str(last.title), time: str(last.time) } : null,
+    recentSynced: Array.isArray(s.recentSynced) ? s.recentSynced : [],
+    recentFailed: Array.isArray(s.recentFailed) ? s.recentFailed.filter((x) => x && typeof x === 'object') : [],
+    logTail: Array.isArray(s.logTail) ? s.logTail.map(str) : [],
+    lastCommandAck: ack && ack.id ? { id: str(ack.id), action: str(ack.action), status: str(ack.status), message: str(ack.message), handledAt: str(ack.handledAt) } : null,
+  };
+}
+
+export function stateLabel(state) { return STATE_LABEL[state] || 'Stopped'; }
+export function stateTone(state) { return STATE_TONE[state] || 'idle'; }
+
+export function downloadsRemainingLabel(n) {
+  if (n == null || !Number.isFinite(n)) return '';
+  return Math.max(0, Math.round(n)) + ' left';
+}
+
+export function formatEta(hours) {
+  if (hours == null || !Number.isFinite(hours) || hours < 0) return '';
+  if (hours === 0) return 'done';
+  const totalMin = Math.max(1, Math.round(hours * 60));
+  const d = Math.floor(totalMin / (24 * 60));
+  const h = Math.floor((totalMin % (24 * 60)) / 60);
+  const m = totalMin % 60;
+  if (d) return d + 'd ' + h + 'h';
+  if (h) return h + 'h ' + (m ? m + 'm' : '0m');
+  return m + 'm';
+}
+
+export function formatRate(rate) {
+  if (rate == null || !Number.isFinite(rate)) return '';
+  const n = Math.round(rate * 10) / 10;
+  return (Number.isInteger(n) ? String(n) : n.toFixed(1)) + '/hr';
+}
+
+export function progressPercent(counts) {
+  if (!counts) return 0;
+  if (counts.percent != null && Number.isFinite(counts.percent)) return Math.max(0, Math.min(100, counts.percent));
+  if (!counts.total) return 0;
+  return Math.max(0, Math.min(100, (counts.done / counts.total) * 100));
+}
+
+export function relativeAgo(iso, now = Date.now()) {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 45) return 'just now';
+  if (s < 3600) return Math.round(s / 60) + 'm ago';
+  if (s < 86400) return Math.round(s / 3600) + 'h ago';
+  return Math.round(s / 86400) + 'd ago';
+}
+
+export function heartbeatAgeMs(status, now = Date.now()) {
+  const t = Date.parse(status && status.updatedAt);
+  return Number.isFinite(t) ? Math.max(0, now - t) : Infinity;
+}
+
+export function isHeartbeatStale(status, now = Date.now()) {
+  return heartbeatAgeMs(status, now) > STALE_MS;
+}
+
+export function offlineCopy(status, now = Date.now()) {
+  const host = (status && status.host) || 'UserSurface';
+  const ago = relativeAgo(status && status.updatedAt, now) || 'a while ago';
+  return 'Offline (last seen ' + ago + ' on ' + host + ')';
+}
+
+export function displayState(status, now = Date.now()) {
+  if (!status) return '';
+  return isHeartbeatStale(status, now) ? 'offline' : status.state;
+}
+
+export function primaryControl(status) {
+  const state = status && status.state;
+  if (state === 'running') return { action: 'pause', label: 'Pause', disabled: false };
+  if (state === 'paused') return { action: 'resume', label: 'Resume', disabled: false };
+  if (state === 'stopping') return { action: 'start', label: 'Start', disabled: true };
+  return { action: 'start', label: 'Start', disabled: false };
+}
+
+export function visibleActions(status) {
+  const s = status || {};
+  const primary = primaryControl(s);
+  const out = [];
+  if (primary) out.push({ action: primary.action, label: primary.label, kind: 'primary', disabled: primary.disabled });
+  if (s.state === 'running' || s.state === 'paused') out.push({ action: 'stop', label: 'Stop', kind: 'ghost' });
+  if (s.state !== 'stopping') out.push({ action: 'restart', label: 'Restart', kind: 'tonal' });
+  if ((s.counts && s.counts.failed) > 0) out.push({ action: 'retry_failed', label: 'Retry Failed', kind: 'tonal' });
+  return out;
+}
+
+export function pendingLabel(action, host) {
+  if (action === 'wait') return 'Waiting for ' + (host || 'UserSurface') + '…';
+  return ACTION_PENDING[action] || 'Sending command…';
+}
+
+export function makeCommand(action, now = Date.now()) {
+  return { id: 'cmd-' + now, action, requestedAt: new Date(now).toISOString(), source: 'musicman-settings' };
+}
+
+export function driveReady(adapter) {
+  return !!(adapter && adapter.isConfigured && adapter.isConfigured() && adapter.hasValidToken && adapter.hasValidToken());
+}
+
+export async function readExporterHeartbeat(adapter) {
+  if (!driveReady(adapter)) return { kind: 'disconnected' };
+  if (adapter.ensureAuth) await adapter.ensureAuth();
+  if (!driveReady(adapter)) return { kind: 'disconnected' };
+  if (!adapter.getExporterStatusMeta || !adapter.readExporterStatus) return { kind: 'missing' };
+  const meta = await adapter.getExporterStatusMeta();
+  if (!meta) return { kind: 'missing' };
+  const raw = await adapter.readExporterStatus(meta.id);
+  return { kind: 'ok', status: normalizeStatus(raw), meta };
+}
+
+export async function writeExporterCommand(adapter, action, now = Date.now()) {
+  if (!driveReady(adapter)) throw new Error(CONNECT_COPY);
+  if (adapter.ensureAuth) await adapter.ensureAuth();
+  const cmd = makeCommand(action, now);
+  const meta = adapter.getExporterCommandMeta ? await adapter.getExporterCommandMeta() : null;
+  if (!adapter.writeExporterCommand) throw new Error('This Drive connection cannot send exporter commands');
+  await adapter.writeExporterCommand(cmd, meta && meta.id);
+  return cmd;
+}
+
+export function createExporterPoller({
+  read,
+  onResult,
+  intervalMs = POLL_MS,
+} = {}) {
+  let timer = null;
+  let inflight = false;
+  let stopped = true;
+  let every = intervalMs;
+
+  async function poll() {
+    if (stopped || inflight) return false;
+    inflight = true;
+    try {
+      const result = await read();
+      if (!stopped) onResult && onResult(result);
+      return true;
+    } catch (err) {
+      if (!stopped) onResult && onResult({ kind: 'error', error: err });
+      return false;
+    } finally {
+      inflight = false;
+    }
+  }
+
+  function arm() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(poll, every);
+  }
+
+  function start() {
+    if (!stopped) return;
+    stopped = false;
+    poll();
+    arm();
+  }
+
+  function stop() {
+    stopped = true;
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+
+  function setIntervalMs(ms) {
+    every = ms;
+    if (!stopped) arm();
+  }
+
+  return {
+    start,
+    stop,
+    poll,
+    setIntervalMs,
+    isPolling: () => !stopped,
+    intervalMs: () => every,
+  };
+}
+
+function pill(text, tone, testid) {
+  return '<span class="sx-pill ' + tone + '" data-testid="' + testid + '">' + escapeHtml(text) + '</span>';
+}
+
+function btn(action, label, kind, { disabled = false, pending = false } = {}) {
+  const cls = 'btn ' + (kind || 'tonal') + ' sm';
+  return '<button type="button" class="' + cls + '" data-suno="' + action + '" data-testid="suno-' + action + '"' +
+    (disabled || pending ? ' disabled' : '') + (pending ? ' aria-busy="true"' : '') + '>' +
+    escapeHtml(pending ? pendingLabel(action) : label) + '</button>';
+}
+
+function refreshBtn() {
+  return '<button type="button" class="btn tonal sm" data-suno="refresh" data-testid="suno-refresh">Refresh</button>';
+}
+
+export function renderExporterChecking() {
+  return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
+    '<p class="muted small" data-testid="suno-checking">Checking Google Drive for the exporter heartbeat…</p>';
+}
+
+export function renderExporterDisconnected() {
+  return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
+    '<p class="muted small" data-testid="suno-disconnected">' + escapeHtml(CONNECT_COPY) + '</p>';
+}
+
+export function renderExporterWaiting() {
+  return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
+    '<p class="muted small" data-testid="suno-waiting">' + escapeHtml(WAITING_COPY) + '</p>' +
+    '<div class="row-btns">' + refreshBtn() + '</div>';
+}
+
+export function renderExporterConnected(status, ui = {}) {
+  const now = ui.now || Date.now();
+  const s = normalizeStatus(status);
+  const stale = isHeartbeatStale(s, now);
+  const shown = stale ? 'offline' : s.state;
+  const pending = ui.pending || '';
+  const pct = progressPercent(s.counts);
+  const remain = downloadsRemainingLabel(s.downloadsRemaining);
+  const eta = formatEta(s.etaHours);
+  const rate = formatRate(s.ratePerHour);
+  const live = shown === 'running';
+  const current = s.currentSong
+    ? escapeHtml(s.currentSong.title || s.currentSong.id) + (s.currentSong.phase ? ' <span class="muted">· ' + escapeHtml(s.currentSong.phase) + '</span>' : '')
+    : '<span class="muted">None</span>';
+  const lastWhen = s.lastSynced && s.lastSynced.time ? relativeAgo(s.lastSynced.time, now) : '';
+  const last = s.lastSynced
+    ? escapeHtml(s.lastSynced.title || 'Song') + (lastWhen ? ' <span class="muted">· ' + escapeHtml(lastWhen) + '</span>' : '')
+    : '<span class="muted">None yet</span>';
+  const busy = !!pending;
+  const actions = visibleActions(s).map((a) => btn(a.action, a.label, a.kind, { disabled: a.disabled || busy, pending: pending === a.action })).join('');
+  const logs = s.logTail.slice(-LOG_TAIL_MAX);
+  const failed = s.recentFailed;
+  const logOpen = ui.logOpen ? ' open' : '';
+  const failOpen = ui.failedOpen ? ' open' : '';
+  const waitNote = pending === 'wait' || (pending && ui.awaitingAck) ? pendingLabel('wait', s.host) : '';
+  const feedback = ui.message || waitNote
+    ? '<p class="muted small" data-testid="suno-feedback">' + escapeHtml(ui.message || waitNote) + '</p>'
+    : '';
+  const offline = stale ? '<p class="muted small" data-testid="suno-offline">' + escapeHtml(offlineCopy(s, now)) + '</p>' : '';
+  return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
+    '<div class="sx-pills" data-testid="suno-pills">' +
+      pill(stateLabel(shown), stateTone(shown), 'suno-state') +
+      (remain ? pill(remain, 'idle', 'suno-remaining') : '') +
+    '</div>' +
+    offline +
+    '<div class="progress' + (live ? ' live' : '') + '" data-testid="suno-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct.toFixed(1) + '" aria-label="Export progress"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
+    '<p class="muted small" data-testid="suno-counts">' +
+      s.counts.done + ' / ' + s.counts.total +
+      ' · ' + pct.toFixed(1) + '%' +
+      ' · ' + s.counts.remaining + ' remaining' +
+      (s.counts.failed ? ' · ' + s.counts.failed + ' failed' : '') +
+      (rate ? ' · ' + rate : '') +
+      (eta ? ' · ETA ' + eta : '') +
+    '</p>' +
+    '<dl class="sx-meta">' +
+      '<div><dt>Current song</dt><dd data-testid="suno-current">' + current + '</dd></div>' +
+      '<div><dt>Last synced</dt><dd data-testid="suno-last">' + last + '</dd></div>' +
+    '</dl>' +
+    feedback +
+    '<div class="row-btns" data-testid="suno-actions">' + actions + refreshBtn() + '</div>' +
+    (logs.length ? '<details class="sx-fold" data-testid="suno-log"' + logOpen + '><summary>Live Log</summary><pre class="sx-log" data-testid="suno-log-body">' + escapeHtml(logs.join('\n')) + '</pre></details>' : '') +
+    (failed.length ? '<details class="sx-fold" data-testid="suno-failed"' + failOpen + '><summary>Failed (' + failed.length + ')</summary><ul class="sx-failed" data-testid="suno-failed-list">' +
+      failed.map((f) => '<li><b>' + escapeHtml(str(f.title) || str(f.id) || 'Song') + '</b><span class="muted small">' + escapeHtml(str(f.error) || 'Failed') + '</span></li>').join('') +
+      '</ul></details>' : '');
+}
+
+export function renderExporterPanel(ui) {
+  if (!ui || ui.kind == null) return renderExporterChecking();
+  if (ui.kind === 'disconnected') return renderExporterDisconnected();
+  if (ui.kind === 'missing') return renderExporterWaiting();
+  if (ui.kind === 'error') {
+    return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
+      '<p class="muted small" data-testid="suno-error">' + escapeHtml((ui.error && ui.error.message) || 'Could not read exporter status from Google Drive') + '</p>' +
+      '<div class="row-btns">' + refreshBtn() + '</div>';
+  }
+  if (!ui.status) return renderExporterWaiting();
+  return renderExporterConnected(ui.status, ui);
+}
