@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.16.0',
+    notes: [
+      'Filters lists Models as a vertical multi-select. Each model has its own row and checkbox, and the list scrolls when there are many models.',
+    ],
+  },
+  {
     version: '2.15.0',
     notes: [
       'Library sort has Recently Uploaded, which lists the latest uploads first from each song upload time.',
