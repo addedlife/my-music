@@ -9,7 +9,7 @@ import { DownloadManager } from './offline/downloadManager.js';
 import { PlayerEngine } from './audio/playerEngine.js';
 import { preparePlayableBlob } from './audio/audioBlob.js';
 import { art } from './art/artManager.js';
-import { filterTracks, sortTracks, defaultFilters, selectedModels } from './library/query.js';
+import { filterTracks, sortTracks, defaultFilters, selectedModels, librarySortOpts } from './library/query.js';
 import { rowSource } from './utils/normalize.js';
 import { icon } from './ui/icons.js';
 import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
@@ -138,7 +138,7 @@ A.downloadMany = async (ids, label) => {
   const n = downloads.enqueue(todo);
   toast('Downloading ' + n + ' song' + (n === 1 ? '' : 's') + (label ? ' (' + label + ')' : ''));
 };
-A.currentFilteredIds = () => { const u = ctx.ui.library; return sortTracks(filterTracks(store.tracks, { query: u.query, filters: u.filters, stateTracks: store.state.tracks, offlineIds: store.offline, searchIndex: store.search }), u.sort, store.state.tracks).map((t) => t.fileId); };
+A.currentFilteredIds = () => { const u = ctx.ui.library; return sortTracks(filterTracks(store.tracks, { query: u.query, filters: u.filters, stateTracks: store.state.tracks, offlineIds: store.offline, searchIndex: store.search }), u.sort, store.state.tracks, librarySortOpts(store)).map((t) => t.fileId); };
 A.newPlaylist = async (withTrack) => {
   const name = await promptText('New Playlist', { placeholder: 'Playlist name', ok: 'Create' });
   if (!name) return null;
@@ -399,7 +399,7 @@ async function boot() {
 
   store.on('library', () => { ctx.view && ctx.view.onLibrary && ctx.view.onLibrary(); recomputeStaleSoon(); });
   // Drive says some MP3s changed in place (new cover or new audio, same file id): forget their cached cover and auto-cached copy, read the new cover
-  store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); thumbs.recheck(ids); } else thumbs.schedule(3000); recomputeStaleSoon(); if (ctx.view && ctx.view.refreshRows) ctx.view.refreshRows(); });
+  store.on('driveinfo', () => { const ids = art.changedIds(store.driveInfo); if (ids.length) { idb.deleteLru(ids).catch(() => {}); art.invalidate(ids); thumbs.recheck(ids); } else thumbs.schedule(3000); recomputeStaleSoon(); if (ctx.ui.library.sort === 'uploaded' && ctx.view && ctx.view.update) ctx.view.update(); else if (ctx.view && ctx.view.refreshRows) ctx.view.refreshRows(); });
   window.addEventListener('online', () => { A.ensureDrive().then((ok) => { if (ok) sync.fullSync().catch(() => {}); }); });
   let stT; store.on('state', () => { clearTimeout(stT); stT = setTimeout(() => ctx.view && ctx.view.onState && ctx.view.onState(), 30); });
   store.on('offline', () => ctx.view && ctx.view.onOffline && ctx.view.onOffline());

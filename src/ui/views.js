@@ -3,7 +3,8 @@ import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, mo
 import { VirtualList, trackRowHtml, bindRowActions, currentRowH } from './trackList.js';
 import { createIndexRail } from './indexRail.js';
 import { escapeHtml, formatLongDuration, formatDuration, shortModel, rowSource, SOURCE_FILTERS } from '../utils/normalize.js';
-import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, selectedModels, toggleModel, SMART_VIEWS, smartViewTracks, styleKeywords } from '../library/query.js';
+import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, selectedModels, toggleModel, SMART_VIEWS, smartViewTracks, styleKeywords, librarySortOpts } from '../library/query.js';
+import { trackAddedAt } from '../library/justAdded.js';
 import { livePlaylists, getTrackStats } from '../state/crdt.js';
 import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
@@ -56,6 +57,11 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 function scrubLabel(ctx, sort, t) {
   if (!t) return '';
   if (sort === 'newest' || sort === 'oldest') { const m = /^(\d{4})-(\d{2})/.exec(String(t.created || '')); return m ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : ''; }
+  if (sort === 'uploaded') {
+    const at = trackAddedAt(t, ctx.store.driveInfo);
+    if (at) { const d = new Date(at); return MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+    const m = /^(\d{4})-(\d{2})/.exec(String(t.created || '')); return m ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : '';
+  }
   if (sort === 'rating') { const r = ctx.store.stats(t.fileId).rating; return r ? r + '\u2605' : 'Unrated'; }
   if (sort === 'plays') { const p = ctx.store.stats(t.fileId).plays; return p + (p === 1 ? ' play' : ' plays'); }
   if (sort === 'duration') return t.durationText || '';
@@ -77,7 +83,7 @@ export function libraryView(ctx, root) {
   const v = listView(ctx, root, {
     title: 'Library', headerExtra: header, rail: { mode: () => (ui.sort === 'title' ? 'letters' : 'scrub'), label: (t) => scrubLabel(ctx, ui.sort, t) },
     actionsHtml: '<button class="btn tonal sm" data-testid="download-view" title="Save the songs shown here for offline">' + icon('download', 16) + 'Download</button>',
-    getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks),
+    getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks, librarySortOpts(ctx.store)),
     emptyHtml: () => ctx.store.tracks.length ? '<div class="empty-ic">' + icon('search', 28) + '</div><h3>No matches</h3><p>Try a different word or clear your filters.</p><button class="btn tonal sm" data-testid="clear-filters">Clear search & filters</button>' : emptyLibraryHtml(ctx),
     showJustAdded: true,
   });

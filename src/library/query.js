@@ -1,14 +1,47 @@
 import { stripNikud, queryTokens, matchesTokens, trackSourceKind } from '../utils/normalize.js';
 import { getTrackStats } from '../state/crdt.js';
+import { trackAddedAt } from './justAdded.js';
 
 export const SORTS = [
   { id: 'title', label: 'Title' },
   { id: 'newest', label: 'Newest' },
   { id: 'oldest', label: 'Oldest' },
+  { id: 'uploaded', label: 'Recently Uploaded' },
   { id: 'rating', label: 'Highest Rated' },
   { id: 'plays', label: 'Most Played' },
   { id: 'duration', label: 'Duration' },
 ];
+
+export function librarySortOpts(store) {
+  return { driveInfo: store && store.driveInfo, extraTracks: store && store.extraTracks };
+}
+
+function extraOrderMap(extraTracks) {
+  const order = new Map();
+  (extraTracks || []).forEach((t, i) => { if (t && t.fileId) order.set(t.fileId, i); });
+  return order;
+}
+
+// Recently Uploaded: real upload time first (ISO uploadedAt, other upload fields, Drive createdTime),
+// then library-extra.json reverse array order, then the Suno created stamp for older index songs.
+function compareRecentlyUploaded(a, b, driveInfo, extraOrder, byTitle) {
+  const ua = trackAddedAt(a, driveInfo);
+  const ub = trackAddedAt(b, driveInfo);
+  if (ua || ub) {
+    if (ua && ub && ua !== ub) return ub - ua;
+    if (ua && !ub) return -1;
+    if (!ua && ub) return 1;
+  } else {
+    const ea = extraOrder.has(a.fileId) ? extraOrder.get(a.fileId) : -1;
+    const eb = extraOrder.has(b.fileId) ? extraOrder.get(b.fileId) : -1;
+    if (ea >= 0 || eb >= 0) {
+      if (ea >= 0 && eb >= 0 && ea !== eb) return eb - ea;
+      if (ea >= 0 && eb < 0) return -1;
+      if (ea < 0 && eb >= 0) return 1;
+    }
+  }
+  return String(b.created || '').localeCompare(String(a.created || '')) || byTitle(a, b);
+}
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
@@ -56,13 +89,17 @@ export function filterTracks(tracks, { query = '', filters = defaultFilters(), s
   });
 }
 
-export function sortTracks(tracks, sort, stateTracks = {}) {
+export function sortTracks(tracks, sort, stateTracks = {}, opts = {}) {
   const arr = tracks.slice();
   const st = (t) => getTrackStats(stateTracks[t.fileId]);
   const byTitle = (a, b) => collator.compare(stripNikud(a.title), stripNikud(b.title));
   switch (sort) {
     case 'newest': return arr.sort((a, b) => String(b.created).localeCompare(String(a.created)) || byTitle(a, b));
     case 'oldest': return arr.sort((a, b) => String(a.created).localeCompare(String(b.created)) || byTitle(a, b));
+    case 'uploaded': {
+      const extraOrder = extraOrderMap(opts.extraTracks);
+      return arr.sort((a, b) => compareRecentlyUploaded(a, b, opts.driveInfo, extraOrder, byTitle));
+    }
     case 'rating': {
       const m = new Map(arr.map((t) => [t.fileId, st(t)]));
       return arr.sort((a, b) => m.get(b.fileId).rating - m.get(a.fileId).rating || m.get(b.fileId).plays - m.get(a.fileId).plays || byTitle(a, b));
