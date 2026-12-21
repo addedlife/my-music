@@ -126,13 +126,13 @@ export function libraryView(ctx, root) {
     const modelOptsHtml = ctx.store.models.length
       ? ctx.store.models.map((m) => {
           const on = curModels.includes(m);
-          return '<button type="button" class="model-opt' + (on ? ' on' : '') + '" data-model="' + escapeHtml(m) + '" data-testid="filter-model-opt" aria-pressed="' + on + '">' + icon('check', 14) + '<span>' + escapeHtml(rowSource(m)) + '</span></button>';
+          return '<button type="button" class="model-opt' + (on ? ' on' : '') + '" data-model="' + escapeHtml(m) + '" data-testid="filter-model-opt" role="checkbox" aria-checked="' + on + '" aria-pressed="' + on + '"><span class="model-check" aria-hidden="true">' + icon('check', 12) + '</span><span>' + escapeHtml(rowSource(m)) + '</span></button>';
         }).join('')
       : '<span class="fp-model-empty">No models recorded</span>';
     const el = popover(anchor, '<div class="filters-pop"><h4>Filters</h4>' +
       '<label>Source<select class="field" data-f="source" data-testid="filter-source">' + SOURCE_FILTERS.map((o) => '<option value="' + o.id + '"' + (o.id === (f.source || '') ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select></label>' +
       '<div class="fp-model-sec"><div class="fp-model-head"><span class="fp-model-lbl">Models <em class="fp-model-meta" data-testid="filter-models-count">' + modelMeta(curModels.length) + '</em></span><button type="button" class="fp-model-all" data-model-all data-testid="filter-models-all"' + (curModels.length ? '' : ' disabled') + '>All</button></div>' +
-      '<div class="model-picker" data-testid="filter-model" role="group" aria-label="Models">' + modelOptsHtml + '</div></div>' +
+      '<div class="model-picker" data-testid="filter-model" role="group" aria-label="Models" aria-multiselectable="true">' + modelOptsHtml + '</div></div>' +
       '<label>Archive<select class="field" data-f="archive" data-testid="filter-archive">' + opt(ctx.store.archives, f.archive) + '</select></label>' +
       '<label>Minimum rating<select class="field" data-f="minRating" data-testid="filter-rating"><option value="0">Any</option>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === f.minRating ? ' selected' : '') + '>' + '★'.repeat(n) + (n < 5 ? ' & up' : '') + '</option>').join('') + '</select></label>' +
       '<div class="fp-actions"><button class="btn ghost sm" data-testid="filters-reset">Reset all</button><button class="btn primary sm" data-testid="filters-done">Done</button></div></div>', { testid: 'filters-pop', cls: 'pad' });
@@ -143,6 +143,7 @@ export function libraryView(ctx, root) {
         const on = sel.has(b.dataset.model);
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', String(on));
+        b.setAttribute('aria-checked', String(on));
       });
       const meta = el.querySelector('[data-testid="filter-models-count"]');
       if (meta) meta.textContent = modelMeta(sel.size);

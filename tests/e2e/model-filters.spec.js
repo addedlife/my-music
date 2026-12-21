@@ -54,17 +54,91 @@ test('Suno songs with no recorded version never show "Suno unknown"', async ({ p
   await page.keyboard.press('Escape');
 });
 
+async function modelRows(page) {
+  return page.getByTestId('filter-model-opt').evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect();
+    const check = el.querySelector('.model-check');
+    const cr = check ? check.getBoundingClientRect() : null;
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height, checkW: cr ? cr.width : 0, checkH: cr ? cr.height : 0 };
+  }));
+}
+
+async function expectVerticalModelList(page) {
+  const picker = page.getByTestId('filter-model');
+  await expect(picker).toBeVisible();
+  const pickerBox = await picker.boundingBox();
+  expect(pickerBox).toBeTruthy();
+  const rows = await modelRows(page);
+  expect(rows.length).toBeGreaterThan(1);
+  for (let i = 0; i < rows.length; i++) {
+    expect(rows[i].checkW).toBeGreaterThanOrEqual(16);
+    expect(rows[i].checkH).toBeGreaterThanOrEqual(16);
+    expect(rows[i].width).toBeGreaterThan(pickerBox.width * 0.85);
+    if (i === 0) continue;
+    expect(rows[i].top).toBeGreaterThanOrEqual(rows[i - 1].bottom - 1);
+    expect(Math.abs(rows[i].left - rows[0].left)).toBeLessThan(2);
+  }
+}
+
+test('Models picker is a vertical multi-select list @phone', async ({ page }) => {
+  await boot(page);
+  await seedSuno(page);
+  await page.getByTestId('filters-btn').click();
+  await expectVerticalModelList(page);
+  const pop = page.getByTestId('filters-pop');
+  await expect(pop).toHaveClass(/in/);
+  const popBox = await pop.boundingBox();
+  const vp = page.viewportSize();
+  expect(popBox).toBeTruthy();
+  expect(popBox.y).toBeGreaterThanOrEqual(0);
+  expect(popBox.y + popBox.height).toBeLessThanOrEqual(vp.height + 1);
+  expect(popBox.x).toBeGreaterThanOrEqual(0);
+  expect(popBox.x + popBox.width).toBeLessThanOrEqual(vp.width + 1);
+  const heading = pop.getByRole('heading', { name: 'Filters' });
+  const headingBox = await heading.boundingBox();
+  expect(headingBox.x).toBeGreaterThanOrEqual(popBox.x);
+  expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(popBox.x + popBox.width + 1);
+  const modelsHead = pop.locator('.fp-model-head');
+  const modelsBox = await modelsHead.boundingBox();
+  expect(modelsBox.x).toBeGreaterThanOrEqual(popBox.x);
+  expect(modelsBox.x + modelsBox.width).toBeLessThanOrEqual(popBox.x + popBox.width + 1);
+});
+
+test('Models list scrolls when there are many models @phone', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => {
+    const c = window.__dmp; const raw = c.store.rawIndex;
+    const tracks = raw.tracks.map((t, i) => ({ ...t, model: 'Suno ' + (i + 1) + ' (chirp-' + i + ')' }));
+    c.store.setIndex({ ...raw, tracks }, []);
+  });
+  await page.waitForTimeout(200);
+  await page.getByTestId('filters-btn').click();
+  const picker = page.getByTestId('filter-model');
+  const metrics = await picker.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, maxHeight: getComputedStyle(el).maxHeight }));
+  expect(metrics.clientHeight).toBeLessThan(metrics.scrollHeight);
+  expect(metrics.clientHeight).toBeLessThanOrEqual(220);
+  await expectVerticalModelList(page);
+});
+
 test('Models picker selects any combination of models, with All to clear @phone', async ({ page }) => {
   await boot(page);
   await seedSuno(page);
   await expect(count(page)).toHaveText('30 songs');
   await page.getByTestId('filters-btn').click();
+  await expectVerticalModelList(page);
   const opt = (name) => page.locator('[data-testid=filter-model-opt]').filter({ has: page.locator('span', { hasText: new RegExp('^' + name.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&') + '$') }) });
   await opt('Suno 6').click();
   await expect(opt('Suno 6')).toHaveAttribute('aria-pressed', 'true');
+  await expect(opt('Suno 6')).toHaveAttribute('aria-checked', 'true');
   await expect(count(page)).toHaveText('5 songs');
   await opt('Suno 6-mini').click();
   await expect(count(page)).toHaveText('9 songs');
+  await expect(page.getByTestId('filter-models-count')).toHaveText('2 selected');
+  await opt('Suno 6').click();
+  await expect(opt('Suno 6')).toHaveAttribute('aria-pressed', 'false');
+  await expect(opt('Suno 6')).toHaveAttribute('aria-checked', 'false');
+  await expect(count(page)).toHaveText('4 songs');
+  await opt('Suno 6').click();
   await opt('Suno (version not recorded)').click();
   await expect(count(page)).toHaveText('12 songs');
   await expect(page.getByTestId('filter-models-count')).toHaveText('3 selected');
@@ -79,6 +153,13 @@ test('Models picker selects any combination of models, with All to clear @phone'
   await page.getByTestId('filter-models-all').click();
   await expect(page.getByTestId('filter-models-count')).toHaveText('All');
   await expect(count(page)).toHaveText('30 songs');
+  await opt('Suno 6').click();
+  await opt('Suno 6-mini').click();
+  await expect(count(page)).toHaveText('9 songs');
+  await page.getByTestId('filters-reset').click();
+  await expect(count(page)).toHaveText('30 songs');
+  await page.getByTestId('filters-btn').click();
+  await expect(page.getByTestId('filter-models-count')).toHaveText('All');
 });
 
 test('Unrated pill lists songs without stars, played ones included, alongside model filter and sorting', async ({ page }) => {
