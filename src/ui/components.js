@@ -74,7 +74,7 @@ export function popover(anchor, contentHtml, { cls = '', onClick, testid = 'popo
   requestAnimationFrame(() => el.classList.add('in'));
   openPop = el;
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onEsc, true); });
-  if (onClick) el.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { const keep = onClick(b.dataset.v, b, e); if (!keep) closePopover(); } });
+  if (onClick) el.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { const keep = onClick(b.dataset.v, b, e); if (keep !== true) closePopover(); } });
   return el;
 }
 

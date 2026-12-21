@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.20.0',
+    notes: [
+      'The song menu has Open in Suno. It opens that song on Suno in a new tab when the song has a Suno ID.',
+    ],
+  },
+  {
     version: '2.19.0',
     notes: [
       'Settings Suno Exporter has Send Logs. It asks the Surface to share the latest exporter log with MusicManager, even while paused or stopped.',

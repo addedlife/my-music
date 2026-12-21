@@ -13,6 +13,8 @@ import { filterTracks, sortTracks, defaultFilters, selectedModels, librarySortOp
 import { rowSource } from './utils/normalize.js';
 import { icon } from './ui/icons.js';
 import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
+import { trackMenuItems } from './ui/trackMenu.js';
+import { sunoSongUrl, openSunoSong } from './suno/songLink.js';
 import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
 import { mountPlayer } from './ui/player.js';
 import { getConfig, consumeSetupHash, openSetupModal } from './ui/setup.js';
@@ -170,24 +172,15 @@ A.trackMenu = (anchor, id) => {
   const pls = C.livePlaylists(store.state);
   const off = store.offline.has(id);
   const liked = store.stats(id).liked;
-  menu(anchor, [
-    { id: 'next', label: 'Play Next', icon: 'next', testid: 'menu-play-next' },
-    { id: 'queue', label: 'Add to Queue', icon: 'queue', testid: 'menu-add-queue' },
-    { id: 'like', label: liked ? 'Unlike' : 'Like', icon: liked ? 'heartFill' : 'heart', testid: 'menu-like' },
-    { id: 'edit', label: 'Edit Song Info', icon: 'edit', testid: 'menu-edit' },
-    { id: 'dl', label: off ? 'Remove Download' : 'Download', icon: off ? 'trash' : 'download', testid: 'menu-download' },
-    { sep: true }, { header: 'Add to playlist' },
-    ...pls.map((p) => ({ id: 'pl:' + p.id, label: p.name, icon: 'playlist', testid: 'menu-pl' })),
-    { id: 'newpl', label: 'New Playlist…', icon: 'plus', testid: 'menu-new-playlist' },
-    { sep: true },
-    { id: 'delete', label: 'Delete Song', icon: 'trash', danger: true, testid: 'menu-delete' },
-  ], async (v) => {
+  const track = store.byId.get(id);
+  menu(anchor, trackMenuItems({ track, liked, offline: off, playlists: pls }), (v) => {
     if (v === 'next') { ctx.engine.playNext(id); toast('Playing next'); }
     else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
     else if (v === 'dl') A.toggleDownload(id);
     else if (v === 'like') A.toggleLike(id);
     else if (v === 'edit') A.editSong(id);
     else if (v === 'delete') A.deleteSong(id);
+    else if (v === 'suno') { const url = sunoSongUrl(store.byId.get(id)); if (url) openSunoSong(url); }
     else if (v === 'newpl') A.newPlaylist([id]);
     else if (v.startsWith('pl:')) { const pid = v.slice(3); const n = store.mutate((s) => C.addToPlaylist(s, pid, [id])); toast(n ? 'Added to “' + store.state.playlists[pid].name + '”' : 'Already in that playlist'); }
   }, { testid: 'track-menu' });
