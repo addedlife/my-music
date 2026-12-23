@@ -6,6 +6,7 @@ export function trackMenuItems({ track, liked = false, offline = false, playlist
     { id: 'next', label: 'Play Next', icon: 'next', testid: 'menu-play-next' },
     { id: 'queue', label: 'Add to Queue', icon: 'queue', testid: 'menu-add-queue' },
     { id: 'like', label: liked ? 'Unlike' : 'Like', icon: liked ? 'heartFill' : 'heart', testid: 'menu-like' },
+    { id: 'upmaster', label: 'Upmaster this song AI', icon: 'upmaster', testid: 'menu-upmaster' },
     { id: 'edit', label: 'Edit Song Info', icon: 'edit', testid: 'menu-edit' },
     { id: 'dl', label: offline ? 'Remove Download' : 'Download', icon: offline ? 'trash' : 'download', testid: 'menu-download' },
   ];

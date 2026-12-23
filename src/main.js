@@ -23,6 +23,7 @@ import { EditManager } from './edit/editManager.js';
 import { DriveThumbnails } from './drive/thumbnails.js';
 import { openEditSheet } from './ui/editSheet.js';
 import { mountBuglog } from './buglog/ui.js';
+import { openMusicManagerHookSettings, openUpmasterModal } from './upmaster/ui.js';
 import { computeStale, canAutoRefresh } from './offline/staleness.js';
 import { initUpdates, mountUpdates, versionLabelHtml } from './ui/update.js';
 import { installNoDrift, resetSideways } from './ui/noDrift.js';
@@ -122,6 +123,12 @@ ctx.recomputeStale = recomputeStale;
 const A = ctx.actions;
 A.rate = (id, v) => { const cur = store.stats(id).rating; const nv = cur === v ? 0 : v; store.mutate((s) => C.setRating(s, id, nv)); };
 A.toggleLike = (id) => { const l = !store.stats(id).liked; store.mutate((s) => C.setLiked(s, id, l)); if (l) toast('Added to Liked'); };
+A.openMusicManagerSettings = () => openMusicManagerHookSettings({ sync: () => ctx.buglog && ctx.buglog.sync(), onSaved: () => ctx.view && ctx.view.onSync && ctx.view.onSync() });
+A.upmasterSong = (id) => {
+  const track = store.byId.get(id);
+  if (!track) return;
+  openUpmasterModal({ track, stats: store.stats(id), sync: () => ctx.buglog && ctx.buglog.sync(), onSettingsSaved: () => ctx.view && ctx.view.onSync && ctx.view.onSync() });
+};
 A.setNotes = (id, notes) => store.mutate((s) => C.setNotes(s, id, notes));
 A.toggleDownload = async (id) => {
   if (store.offline.has(id)) { await downloads.remove(id); toast('Removed from offline', { action: 'Undo', onAction: () => downloads.enqueue([id]) }); return; }
@@ -178,6 +185,7 @@ A.trackMenu = (anchor, id) => {
     else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
     else if (v === 'dl') A.toggleDownload(id);
     else if (v === 'like') A.toggleLike(id);
+    else if (v === 'upmaster') A.upmasterSong(id);
     else if (v === 'edit') A.editSong(id);
     else if (v === 'delete') A.deleteSong(id);
     else if (v === 'suno') { const url = sunoSongUrl(store.byId.get(id)); if (url) openSunoSong(url); }

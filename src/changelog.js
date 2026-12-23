@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.21.0',
+    notes: [
+      'Each song has an Upmaster this song AI icon next to the heart. Tap it to confirm, pick options or type notes, and send to MusicManager.',
+      'Settings has MusicManager AI to save live bot webhook accounts and keys that follow your Google Drive sign-in.',
+    ],
+  },
+  {
     version: '2.20.0',
     notes: [
       'The song menu has Open in Suno. It opens that song on Suno in a new tab when the song has a Suno ID.',

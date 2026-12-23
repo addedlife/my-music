@@ -89,6 +89,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
     '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub + (st.plays ? (sub ? ' · ' : '') + '<span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '')) + '</div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
+    '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' +
     dl +
     '<span class="row-dur">' + escapeHtml(t.durationText || '') + '</span>' +
     '<button class="ic more" data-act="more" aria-label="More actions" data-testid="row-more">' + icon('more', 19) + '</button>' +
@@ -115,6 +116,7 @@ export function bindRowActions(host, ctx, getList, extra = {}) {
       ctx.engine.playList(ids, Math.max(0, ids.indexOf(id)), { shuffle: false });
     } else if (act === 'rate') ctx.actions.rate(id, Number(btn.dataset.v));
     else if (act === 'like') ctx.actions.toggleLike(id);
+    else if (act === 'upmaster') ctx.actions.upmasterSong && ctx.actions.upmasterSong(id);
     else if (act === 'dl') ctx.actions.toggleDownload(id);
     else if (act === 'more') ctx.actions.trackMenu(btn, id, extra);
     else if (act === 'remove' && extra.onRemove) extra.onRemove(id);

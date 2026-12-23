@@ -42,7 +42,8 @@ export function mountPlayer(ctx) {
     const sleepLbl = E.sleep === 'off' ? 'Sleep' : E.sleep === 'track' ? 'End of track' : Math.max(1, Math.ceil((E.sleepEndsAt - Date.now()) / 60000)) + 'm';
     return '<div class="np-art-wrap">' + artHtml(t, 'xl' + (E.isPlaying ? ' playing' : '')) + '</div>' +
       '<div class="np-head"><div class="np-titles"><h2 dir="auto" data-testid="np-title" title="Double-tap to edit">' + escapeHtml(t.title) + '</h2><p class="np-sub">' + escapeHtml([t.archive, st.plays ? st.plays + ' plays' : ''].filter(Boolean).join(' · ')) + '</p>' + sourceHtml(t) + '</div>' +
-      '<button class="ic lg heart' + (st.liked ? ' on' : '') + '" data-p="like" aria-label="Like" data-testid="np-heart">' + icon(st.liked ? 'heartFill' : 'heart', 26) + '</button></div>' +
+      '<button class="ic lg heart' + (st.liked ? ' on' : '') + '" data-p="like" aria-label="Like" data-testid="np-heart">' + icon(st.liked ? 'heartFill' : 'heart', 26) + '</button>' +
+      '<button class="ic lg upmaster" data-p="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="np-upmaster">' + icon('upmaster', 23) + '</button></div>' +
       starsHtml(st.rating, { size: 26, cls: 'np-stars', testid: 'np-stars' }) +
       '<div class="seek"><input type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek" data-testid="seek"><div class="times"><span data-testid="time-cur">0:00</span><span data-testid="time-dur"></span></div></div>' +
       '<div class="controls"><button class="ic tg' + (E.shuffle ? ' on' : '') + '" data-p="shuffle" aria-pressed="' + E.shuffle + '" aria-label="Shuffle" data-testid="np-shuffle">' + icon('shuffle', 21) + '</button>' +
@@ -117,6 +118,7 @@ export function mountPlayer(ctx) {
       case 'shuffle': E.toggleShuffle(); break;
       case 'repeat': E.cycleRepeat(); break;
       case 'like': ctx.actions.toggleLike(t.fileId); break;
+      case 'upmaster': ctx.actions.upmasterSong && ctx.actions.upmasterSong(t.fileId); break;
       case 'dl': ctx.actions.toggleDownload(t.fileId); break;
       case 'copy-style': {
         const text = String(t.style || '').trim(); if (!text) break;
