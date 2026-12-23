@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { upmasterVisualState } from '../upmaster/status.js';
 import { makeDoubleTap } from './doubleTap.js';
 import { $, artHtml, starsHtml, menu } from './components.js';
 import { escapeHtml, formatDuration, isSectionHeader, shortModel, sourceInfo } from '../utils/normalize.js';

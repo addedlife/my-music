@@ -263,3 +263,98 @@ describe('Upmaster webhook payload & delivery', () => {
     expect(corsOpaque).toEqual({ ok: true, status: 0, unconfirmed: true });
   });
 });
+
+import {
+  MM_JOBS_KEY,
+  getUpmasterJobs,
+  mergeUpmasterJobs,
+  upmasterVisualState,
+  hasWorkingUpmasterJobs,
+  markUpmasterWorking,
+  markUpmasterReady,
+  markUpmasterPlayed,
+  findUploadedUpmasterTrack,
+  markUpmasterPlayedIfMatchesTrack,
+} from '../../src/upmaster/status.js';
+import { mergeLogs } from '../../src/buglog/store.js';
+
+const makeMemStorage = () => {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); },
+  };
+};
+
+describe('Upmaster job status states & sync', () => {
+  it('transitions idle -> working -> ready -> ready-played', () => {
+    const store = makeMemStorage();
+    const track = { fileId: 'f1', title: 'Zachreinu', sunoId: 'abc-123' };
+
+    expect(upmasterVisualState(track, getUpmasterJobs(store))).toBe('idle');
+    expect(hasWorkingUpmasterJobs(getUpmasterJobs(store))).toBe(false);
+
+    markUpmasterWorking(track, { storage: store, now: 1000 });
+    expect(upmasterVisualState(track, getUpmasterJobs(store))).toBe('working');
+    expect(hasWorkingUpmasterJobs(getUpmasterJobs(store))).toBe(true);
+
+    markUpmasterReady(track, {
+      newTitle: 'Zachreinu (Upmastered)',
+      newFileId: 'f2',
+      newSunoId: 'def-456',
+      newSunoUrl: 'https://suno.com/song/def-456',
+    }, { storage: store, now: 2000 });
+    expect(upmasterVisualState(track, getUpmasterJobs(store))).toBe('ready');
+    expect(hasWorkingUpmasterJobs(getUpmasterJobs(store))).toBe(false);
+
+    expect(markUpmasterPlayed('f1', { storage: store, now: 3000 })).toBe(true);
+    expect(upmasterVisualState(track, getUpmasterJobs(store))).toBe('ready-played');
+  });
+
+  it('auto-clears the unplayed green dot when the new upmastered track is played', () => {
+    const store = makeMemStorage();
+    const orig = { fileId: 'f1', title: 'Hamelech' };
+    const next = { fileId: 'f2', title: 'Hamelech (Upmastered)' };
+
+    markUpmasterReady(orig, { newTitle: 'Hamelech (Upmastered)', newFileId: 'f2' }, { storage: store, now: 1000 });
+    expect(upmasterVisualState(orig, getUpmasterJobs(store))).toBe('ready');
+
+    // Playing the original song does not clear the green dot for the new song.
+    expect(markUpmasterPlayedIfMatchesTrack(orig, { storage: store, now: 1500 })).toBe(false);
+    expect(upmasterVisualState(orig, getUpmasterJobs(store))).toBe('ready');
+
+    // Playing the new upmastered song clears the green dot.
+    expect(markUpmasterPlayedIfMatchesTrack(next, { storage: store, now: 2000 })).toBe(true);
+    expect(upmasterVisualState(orig, getUpmasterJobs(store))).toBe('ready-played');
+  });
+
+  it('finds uploaded upmastered track by fileId, sunoId, or title and returns null if not uploaded yet', () => {
+    const tracks = [
+      { fileId: 'f1', title: 'Zachreinu', songId: '11111111-1111-1111-1111-111111111111' },
+      { fileId: 'f2', title: 'Zachreinu (Upmastered)', songId: '22222222-2222-2222-2222-222222222222' },
+    ];
+    const byId = new Map(tracks.map((t) => [t.fileId, t]));
+
+    expect(findUploadedUpmasterTrack({ sourceFileId: 'f1', newFileId: 'f2' }, tracks, byId)?.fileId).toBe('f2');
+    expect(findUploadedUpmasterTrack({ sourceFileId: 'f1', newSunoId: '22222222-2222-2222-2222-222222222222' }, tracks, byId)?.fileId).toBe('f2');
+    expect(findUploadedUpmasterTrack({ sourceFileId: 'f1', newTitle: 'zachreinu (upmastered)' }, tracks, byId)?.fileId).toBe('f2');
+    expect(findUploadedUpmasterTrack({ sourceFileId: 'f1', newTitle: 'Not Uploaded Yet' }, tracks, byId)).toBeNull();
+  });
+
+  it('merges upmasterJobs cleanly across devices and inside bug-log.json mergeLogs', () => {
+    const local = {
+      f1: { status: 'working', sourceFileId: 'f1', sourceTitle: 'Zachreinu', sentAtMs: 1000, updatedAtMs: 1000 },
+    };
+    const remote = {
+      f1: { status: 'ready', sourceFileId: 'f1', sourceTitle: 'Zachreinu', sentAtMs: 1000, completedAtMs: 2000, updatedAtMs: 2000, newTitle: 'Zachreinu (Upmastered)', newSunoUrl: 'https://suno.com/song/xyz' },
+    };
+    const merged = mergeUpmasterJobs(local, remote);
+    expect(merged.f1.status).toBe('ready');
+    expect(merged.f1.newSunoUrl).toBe('https://suno.com/song/xyz');
+
+    const logMerged = mergeLogs({ bugs: [], upmasterJobs: local }, { bugs: [], upmasterJobs: remote });
+    expect(logMerged.upmasterJobs.f1.status).toBe('ready');
+    expect(MM_JOBS_KEY).toBe('dmp:upmasterJobs');
+  });
+});

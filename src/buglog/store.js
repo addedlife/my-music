@@ -4,6 +4,7 @@ import { appendNote, noteKey, OWNER } from './notes.js';
 import { statusId } from './model.js';
 import { getHookRecord, applyHookRecord, mergeHook } from './hook.js';
 import { getMusicManagerHookRecord, applyMusicManagerHookRecord, mergeMusicManagerHook } from '../upmaster/hook.js';
+import { getUpmasterJobs, applyUpmasterJobs, mergeUpmasterJobs } from '../upmaster/status.js';
 
 export const SCHEMA = 'my-music-buglog/1';
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -41,17 +42,19 @@ export function mergeLogs(a, b) {
   const bugs = [...map.values()].sort((p, q) => (q.createdAtMs || 0) - (p.createdAtMs || 0));
   const hook = mergeHook(a.hook, b.hook);
   const musicManagerHook = mergeMusicManagerHook(a.musicManagerHook, b.musicManagerHook);
-  return { bugs, deleted, ...(hook ? { hook } : {}), ...(musicManagerHook ? { musicManagerHook } : {}) };
+  const upmasterJobs = mergeUpmasterJobs(a.upmasterJobs, b.upmasterJobs);
+  const hasJobs = Object.keys(upmasterJobs).length > 0;
+  return { bugs, deleted, ...(hook ? { hook } : {}), ...(musicManagerHook ? { musicManagerHook } : {}), ...(hasJobs ? { upmasterJobs } : {}) };
 }
 
 export function toRemote(log, { appVersion = '' } = {}) {
   return {
     schema: SCHEMA, app: 'MusicMan', repo: 'addedlife/my-music', appVersion, updatedAtMs: Date.now(),
     howToUse: 'Tickets filed in the MusicMan app. To answer: append to a ticket\'s notes ({at, atMs, text}) and set updatedAtMs to now. To close: add a note, set status "resolved", verifiedBy, verifiedAtMs and updatedAtMs. Never replace the notes array.',
-    bugs: log.bugs, deleted: log.deleted || {}, ...(log.hook ? { hook: log.hook } : {}), ...(log.musicManagerHook ? { musicManagerHook: log.musicManagerHook } : {}),
+    bugs: log.bugs, deleted: log.deleted || {}, ...(log.hook ? { hook: log.hook } : {}), ...(log.musicManagerHook ? { musicManagerHook: log.musicManagerHook } : {}), ...(log.upmasterJobs && Object.keys(log.upmasterJobs).length ? { upmasterJobs: log.upmasterJobs } : {}),
   };
 }
-const canon = (log) => JSON.stringify({ b: log.bugs, d: log.deleted || {}, h: log.hook || null, mm: log.musicManagerHook || null });
+const canon = (log) => JSON.stringify({ b: log.bugs, d: log.deleted || {}, h: log.hook || null, mm: log.musicManagerHook || null, uj: log.upmasterJobs || {} });
 
 export function makeBug({ text, type = 'bug', context = null, attachments = [], now = Date.now(), id = newId() }) {
   const t = String(text || '').trim();
@@ -124,16 +127,18 @@ export class BugStore extends EventTarget {
         const meta = await remote.find();
         const localHook = getHookRecord();
         const localMmHook = getMusicManagerHookRecord();
-        let merged = { bugs: this.bugs, deleted: this.deleted, ...(localHook ? { hook: localHook } : {}), ...(localMmHook ? { musicManagerHook: localMmHook } : {}) };
+        const localJobs = getUpmasterJobs();
+        let merged = { bugs: this.bugs, deleted: this.deleted, ...(localHook ? { hook: localHook } : {}), ...(localMmHook ? { musicManagerHook: localMmHook } : {}), ...(Object.keys(localJobs).length ? { upmasterJobs: localJobs } : {}) };
         let remoteCanon = null;
         if (meta) {
           const r = await remote.read(meta.id);
-          const rl = { bugs: Array.isArray(r && r.bugs) ? r.bugs : [], deleted: (r && r.deleted) || {}, ...(r && r.hook ? { hook: r.hook } : {}), ...(r && r.musicManagerHook ? { musicManagerHook: r.musicManagerHook } : {}) };
+          const rl = { bugs: Array.isArray(r && r.bugs) ? r.bugs : [], deleted: (r && r.deleted) || {}, ...(r && r.hook ? { hook: r.hook } : {}), ...(r && r.musicManagerHook ? { musicManagerHook: r.musicManagerHook } : {}), ...(r && r.upmasterJobs ? { upmasterJobs: r.upmasterJobs } : {}) };
           remoteCanon = canon(rl); merged = mergeLogs(merged, rl);
         }
         // Restore the winning hooks to this device, so a reload or a new device never asks for the key again.
         if (merged.hook) applyHookRecord(merged.hook);
         if (merged.musicManagerHook) applyMusicManagerHookRecord(merged.musicManagerHook);
+        if (merged.upmasterJobs) applyUpmasterJobs(merged.upmasterJobs);
         this.bugs = merged.bugs; this.deleted = merged.deleted;
         if (!meta || canon(merged) !== remoteCanon) await remote.write(toRemote(merged, { appVersion }), meta ? meta.id : undefined);
         this.pending = false; this.lastSyncMs = Date.now(); this.syncState = 'ok';

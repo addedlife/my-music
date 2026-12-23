@@ -17,6 +17,14 @@ import {
   upmasterReasonWords,
   validHookUrl,
 } from './hook.js';
+import {
+  getUpmasterJobs,
+  getUpmasterJobForTrack,
+  upmasterVisualState,
+  markUpmasterWorking,
+  markUpmasterPlayed,
+  findUploadedUpmasterTrack,
+} from './status.js';
 
 export async function openMusicManagerHookSettings({
   onSaved,
@@ -173,11 +181,107 @@ export function renderUpmasterStep2Body({ track } = {}) {
     '<div class="upm-status" data-testid="upmaster-status" aria-live="polite"></div>';
 }
 
+function openSunoUrl(url) {
+  const target = url || 'https://suno.com/me';
+  try { window.open(target, '_blank', 'noopener,noreferrer'); } catch {}
+}
+
+export async function openUpmasterReadyModal({
+  track,
+  hit,
+  tracks = [],
+  byId = null,
+  onPlayTrack,
+  onStatusChanged,
+  storage = globalThis.localStorage,
+} = {}) {
+  const job = hit && hit.job ? hit.job : {};
+  const sunoUrl = job.newSunoUrl || (job.newSunoId ? 'https://suno.com/song/' + job.newSunoId : 'https://suno.com/me');
+  const displayTitle = job.newTitle || (track && track.title) || 'New upmastered song';
+
+  const first = await modal({
+    title: 'Upmaster ready',
+    testid: 'upmaster-ready-modal',
+    body: '<p class="upm-sub">' + escapeHtml(displayTitle) + '</p>' +
+      '<p class="muted small">Your upmastered version is ready. Jump to the new song or run another pass.</p>',
+    actions: [
+      { id: 'cancel', label: 'Close', testid: 'upm-ready-close' },
+      { id: 'again', label: 'Upmaster again', testid: 'upm-again' },
+      { id: 'go', label: 'Go to new song', primary: true, testid: 'upm-go-new' },
+    ],
+  });
+
+  if (!first || first.action === 'cancel') return { action: 'cancel' };
+  if (first.action === 'again') return { action: 'again' };
+
+  // Destination picker: Here / Suno
+  await modal({
+    title: 'Open new song',
+    testid: 'upmaster-dest-modal',
+    body: '<p class="upm-sub">' + escapeHtml(displayTitle) + '</p>' +
+      '<p class="muted small">Where would you like to open the new song?</p>' +
+      '<div class="upm-status" data-upm-dest-status hidden></div>',
+    onMount: (w, close) => {
+      const statusEl = w.querySelector('[data-upm-dest-status]');
+      const hereBtn = w.querySelector('[data-testid="upm-open-here"]');
+      const sunoBtn = w.querySelector('[data-testid="upm-open-suno"]');
+
+      if (sunoBtn) {
+        sunoBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          markUpmasterPlayed(hit.key, { storage });
+          if (onStatusChanged) onStatusChanged({ sync: true });
+          openSunoUrl(sunoUrl);
+          close({ action: 'suno' });
+        }, true);
+      }
+
+      if (hereBtn) {
+        hereBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const match = findUploadedUpmasterTrack(job, tracks, byId);
+          if (match) {
+            markUpmasterPlayed(hit.key, { storage });
+            if (onStatusChanged) onStatusChanged({ sync: true });
+            if (onPlayTrack) onPlayTrack(match.fileId);
+            toast('Playing “' + match.title + '”');
+            close({ action: 'here' });
+          } else {
+            statusEl.hidden = false;
+            statusEl.className = 'upm-status warn';
+            statusEl.innerHTML = 'Not uploaded to MusicMan yet. ' +
+              '<a class="upm-suno-link" href="' + escapeHtml(sunoUrl) + '" target="_blank" rel="noopener noreferrer" data-testid="upm-suno-fallback">Open in Suno</a>';
+            const link = statusEl.querySelector('[data-testid="upm-suno-fallback"]');
+            if (link) {
+              link.addEventListener('click', () => {
+                markUpmasterPlayed(hit.key, { storage });
+                if (onStatusChanged) onStatusChanged({ sync: true });
+              });
+            }
+          }
+        }, true);
+      }
+    },
+    actions: [
+      { id: 'cancel', label: 'Close', testid: 'upm-dest-close' },
+      { id: 'suno', label: 'Suno', testid: 'upm-open-suno' },
+      { id: 'here', label: 'Here', primary: true, testid: 'upm-open-here' },
+    ],
+  });
+  return { action: 'opened' };
+}
+
 export async function openUpmasterModal({
   track,
   stats = null,
   sync,
   onSettingsSaved,
+  tracks = [],
+  byId = null,
+  onPlayTrack,
+  onStatusChanged,
   storage = globalThis.localStorage,
   sendImpl = sendUpmasterWebhook,
 } = {}) {
@@ -289,6 +393,8 @@ export async function openUpmasterModal({
           try {
             const res = await sendImpl(payload, { hook: liveHook });
             if (res && res.ok) {
+              markUpmasterWorking(track, { storage });
+              if (onStatusChanged) onStatusChanged({ sync: true });
               result = { ok: true, payload, res };
               toast('Sent “' + (track.title || 'song') + '” to MusicManager (' + (liveHook.name || accountName) + ')');
               close({ action: 'sent' });
@@ -324,5 +430,14 @@ export async function openUpmasterModal({
     return result;
   };
 
+  const state = upmasterVisualState(track, getUpmasterJobs(storage));
+  if (state === 'ready' || state === 'ready-played') {
+    const hit = getUpmasterJobForTrack(track, getUpmasterJobs(storage));
+    if (hit) {
+      const picked = await openUpmasterReadyModal({ track, hit, tracks, byId, onPlayTrack, onStatusChanged, storage });
+      if (picked && picked.action === 'again') return showStep2();
+      return picked;
+    }
+  }
   return showStep1();
 }

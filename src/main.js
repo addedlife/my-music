@@ -24,6 +24,7 @@ import { DriveThumbnails } from './drive/thumbnails.js';
 import { openEditSheet } from './ui/editSheet.js';
 import { mountBuglog } from './buglog/ui.js';
 import { openMusicManagerHookSettings, openUpmasterModal } from './upmaster/ui.js';
+import { hasWorkingUpmasterJobs, markUpmasterPlayedIfMatchesTrack } from './upmaster/status.js';
 import { computeStale, canAutoRefresh } from './offline/staleness.js';
 import { initUpdates, mountUpdates, versionLabelHtml } from './ui/update.js';
 import { installNoDrift, resetSideways } from './ui/noDrift.js';
@@ -127,7 +128,16 @@ A.openMusicManagerSettings = () => openMusicManagerHookSettings({ sync: () => ct
 A.upmasterSong = (id) => {
   const track = store.byId.get(id);
   if (!track) return;
-  openUpmasterModal({ track, stats: store.stats(id), sync: () => ctx.buglog && ctx.buglog.sync(), onSettingsSaved: () => ctx.view && ctx.view.onSync && ctx.view.onSync() });
+  openUpmasterModal({
+    track,
+    stats: store.stats(id),
+    sync: () => ctx.buglog && ctx.buglog.sync(),
+    onSettingsSaved: () => ctx.view && ctx.view.onSync && ctx.view.onSync(),
+    tracks: store.tracks,
+    byId: store.byId,
+    onPlayTrack: (fid) => A.play([fid], 0),
+    onStatusChanged: A.onUpmasterChanged,
+  });
 };
 A.setNotes = (id, notes) => store.mutate((s) => C.setNotes(s, id, notes));
 A.toggleDownload = async (id) => {
@@ -383,7 +393,7 @@ async function boot() {
   ctx.engine = new PlayerEngine({
     getTrack: (id) => store.byId.get(id),
     resolveBlob, isCached: (id) => idb.hasCached(id), artworkUrl, getArtwork: (t) => art.mediaArtwork(t),
-    onPlay: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'play', listenSec: listened })).id,
+    onPlay: (id, listened) => { const t = store.byId.get(id); if (t && markUpmasterPlayedIfMatchesTrack(t)) A.onUpmasterChanged({ sync: true }); return store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'play', listenSec: listened })).id; },
     onSessionListen: (eventId, sec) => { if (store.mutate((s) => C.updateEventListen(s, eventId, sec), { sync: false })) store.emit('dirty'); },
     onSkip: (id, listened) => store.mutate((s) => C.recordEvent(s, { trackId: id, deviceId: store.deviceId, type: 'skip', listenSec: listened })),
     onListen: (id, sec) => store.mutate((s) => C.addListen(s, id, store.deviceId, sec), { sync: false }),
@@ -397,6 +407,9 @@ async function boot() {
   if (!DEMO && adapter.isConfigured() && !adapter.hasValidToken() && adapter.consented && adapter.consented()) adapter.authRestoring = true;
   renderBanner();
   ctx.buglog = mountBuglog({ ctx, adapter, version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '', demo: DEMO });
+  if (ctx.buglog && ctx.buglog.store) {
+    ctx.buglog.store.addEventListener('change', () => A.onUpmasterChanged({ sync: false }));
+  }
 
   store.on('library', () => { ctx.view && ctx.view.onLibrary && ctx.view.onLibrary(); recomputeStaleSoon(); });
   // Drive says some MP3s changed in place (new cover or new audio, same file id): forget their cached cover and auto-cached copy, read the new cover
@@ -438,7 +451,7 @@ async function boot() {
   // once a minute (only its md5/modifiedTime unless it changed), so new Suno songs show up as they land.
   if (!DEMO) setInterval(() => {
     if (document.visibilityState !== 'visible' || navigator.onLine === false || sync.busy) return;
-    A.ensureDrive().then((ok) => { if (ok) sync.refreshExtraIfChanged().catch(() => {}); });
+    A.ensureDrive().then((ok) => { if (ok) { sync.refreshExtraIfChanged().catch(() => {}); if (hasWorkingUpmasterJobs() && ctx.buglog && ctx.buglog.sync) ctx.buglog.sync().catch(() => {}); } });
   }, 60000);
   ctx.art = art; ctx.thumbs = thumbs;
   if (adapter.hasValidToken() && thumbs.allowed()) thumbs.schedule(4000);

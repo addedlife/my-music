@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.22.0',
+    notes: [
+      'Songs being upmastered show a pulsing glow on the Upmaster icon, then turn bright green with a green dot next to the title until played.',
+      'Tap a green Upmaster icon to jump to the new song on Suno or here in MusicMan, or start another upmaster pass.',
+    ],
+  },
+  {
     version: '2.21.0',
     notes: [
       'Each song has an Upmaster this song AI icon next to the heart. Tap it to confirm, pick options or type notes, and send to MusicManager.',
