@@ -12,7 +12,8 @@ import { art } from './art/artManager.js';
 import { filterTracks, sortTracks, defaultFilters, selectedModels, librarySortOpts } from './library/query.js';
 import { rowSource } from './utils/normalize.js';
 import { icon } from './ui/icons.js';
-import { $, $$, toast, menu, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
+import { $, $$, toast, menu, modal, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
+import { driveFileUrl, openDriveFile, safeTrackFilename, makeAudioFile, canShareFile } from './drive/fileActions.js';
 import { trackMenuItems } from './ui/trackMenu.js';
 import { sunoSongUrl, openSunoSong } from './suno/songLink.js';
 import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
@@ -140,10 +141,93 @@ A.upmasterSong = (id) => {
   });
 };
 A.setNotes = (id, notes) => store.mutate((s) => C.setNotes(s, id, notes));
+A.downloadFile = async (id) => {
+  const track = store.byId.get(id);
+  if (!track) return;
+  const filename = safeTrackFilename(track);
+  const wasCached = store.offline.has(id) || store.lruIds.has(id);
+  if (!wasCached) toast('Downloading MP3…');
+  try {
+    const blob = await resolveBlob(track);
+    downloadBlob(filename, blob);
+    toast('Saved ' + filename + ' to Downloads');
+  } catch (e) {
+    toast((e && e.message) || 'Could not download file', { kind: 'err' });
+  }
+};
+A.showInDrive = (id) => {
+  const track = store.byId.get(id);
+  const url = driveFileUrl(track);
+  if (!url) { toast('No Google Drive file linked', { kind: 'err' }); return; }
+  openDriveFile(url);
+};
+A.shareSong = async (id) => {
+  const track = store.byId.get(id);
+  if (!track) return;
+  const shareUrl = driveFileUrl(track, { share: true });
+  const title = track.title || safeTrackFilename(track);
+  const filename = safeTrackFilename(track);
+  const supportsFileShareApi = typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+  if (supportsFileShareApi) {
+    const wasCached = store.offline.has(id) || store.lruIds.has(id);
+    if (!wasCached) toast('Preparing MP3 to share…');
+    try {
+      const blob = await resolveBlob(track);
+      const file = makeAudioFile(blob, track);
+      if (canShareFile(file)) {
+        try {
+          await navigator.share({ files: [file], title });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          // iOS Safari expires the tap gesture after async Drive fetch: offer a 1-tap share button.
+          const acts = [{ id: 'cancel', label: 'Cancel' }];
+          if (shareUrl) acts.push({ id: 'drive', label: 'Share in Drive', testid: 'share-drive-btn' });
+          acts.push({ id: 'share', label: 'Share MP3', primary: true, testid: 'share-file-btn' });
+          await modal({
+            title: 'Ready to share',
+            testid: 'share-modal',
+            body: '<p class="muted">Tap Share MP3 to open your share sheet with ' + filename.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '.</p>',
+            actions: acts,
+            onMount: (wrap, close) => {
+              const btn = wrap.querySelector('[data-res="share"]');
+              if (btn) btn.onclick = async () => {
+                try { await navigator.share({ files: [file], title }); close({ action: 'share' }); }
+                catch (e2) { if (!e2 || e2.name !== 'AbortError') toast('Could not open share sheet', { kind: 'err' }); close(null); }
+              };
+              const dbtn = wrap.querySelector('[data-res="drive"]');
+              if (dbtn && shareUrl) dbtn.onclick = () => { openDriveFile(shareUrl); close({ action: 'drive' }); };
+            },
+          });
+          return;
+        }
+      }
+    } catch (e) {
+      if (!shareUrl) { toast((e && e.message) || 'Could not prepare file to share', { kind: 'err' }); return; }
+    }
+  }
+  const acts = [{ id: 'cancel', label: 'Cancel' }, { id: 'dl', label: 'Download MP3', testid: 'share-dl-btn' }];
+  if (shareUrl) {
+    acts.push({ id: 'copy', label: 'Copy Drive Link', testid: 'share-copy-btn' });
+    acts.push({ id: 'drive', label: 'Share in Drive', primary: true, testid: 'share-drive-btn' });
+  }
+  const r = await modal({
+    title: 'Share song',
+    testid: 'share-modal',
+    body: '<p class="muted">Open this song in Google Drive to share it, copy its Drive link, or save the MP3 file to your device.</p>',
+    actions: acts,
+  });
+  if (!r) return;
+  if (r.action === 'drive' && shareUrl) openDriveFile(shareUrl);
+  else if (r.action === 'copy' && shareUrl) {
+    try { await navigator.clipboard.writeText(shareUrl); toast('Drive link copied'); }
+    catch { toast('Could not copy link', { kind: 'err' }); }
+  } else if (r.action === 'dl') A.downloadFile(id);
+};
 A.toggleDownload = async (id) => {
   if (store.offline.has(id)) { await downloads.remove(id); toast('Removed from offline', { action: 'Undo', onAction: () => downloads.enqueue([id]) }); return; }
-  if (store.downloading.has(id)) return;
-  downloads.enqueue([id]);
+  if (!store.downloading.has(id)) downloads.enqueue([id]);
+  A.downloadFile(id);
 };
 A.downloadMany = async (ids, label) => {
   const todo = ids.filter((id) => !store.offline.has(id));
@@ -194,6 +278,9 @@ A.trackMenu = (anchor, id) => {
     if (v === 'next') { ctx.engine.playNext(id); toast('Playing next'); }
     else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
     else if (v === 'dl') A.toggleDownload(id);
+    else if (v === 'dlfile') A.downloadFile(id);
+    else if (v === 'share') A.shareSong(id);
+    else if (v === 'drive') A.showInDrive(id);
     else if (v === 'like') A.toggleLike(id);
     else if (v === 'upmaster') A.upmasterSong(id);
     else if (v === 'edit') A.editSong(id);

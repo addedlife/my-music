@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.23.0',
+    notes: [
+      'The song menu has Show in Drive to open that exact file in Google Drive, and Share to share the MP3 file or open Drive share.',
+      'Download saves the real MP3 file to your Downloads folder in addition to caching it for offline play.',
+    ],
+  },
+  {
     version: '2.22.0',
     notes: [
       'Songs being upmastered show a pulsing glow on the Upmaster icon, then turn bright green with a green dot next to the title until played.',

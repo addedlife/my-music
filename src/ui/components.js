@@ -119,7 +119,7 @@ export async function confirmBox(title, text, { ok = 'OK', danger = false } = {}
 export function downloadBlob(name, blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
-  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
 }
 
 export function fmtBytes(n) {
