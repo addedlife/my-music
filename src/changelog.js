@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.24.0',
+    notes: [
+      'Settings has Download Folder to pick a Downloads location, auto-save MP3s into a MusicMan subfolder, and browse saved files.',
+    ],
+  },
+  {
     version: '2.23.0',
     notes: [
       'The song menu has Show in Drive to open that exact file in Google Drive, and Share to share the MP3 file or open Drive share.',

@@ -14,6 +14,7 @@ import { rowSource } from './utils/normalize.js';
 import { icon } from './ui/icons.js';
 import { $, $$, toast, menu, modal, promptText, confirmBox, downloadBlob, fmtBytes } from './ui/components.js';
 import { driveFileUrl, openDriveFile, safeTrackFilename, makeAudioFile, canShareFile } from './drive/fileActions.js';
+import { saveBlobToFolder } from './drive/downloadFolder.js';
 import { trackMenuItems } from './ui/trackMenu.js';
 import { sunoSongUrl, openSunoSong } from './suno/songLink.js';
 import { libraryView, playlistsView, metricsView, offlineView } from './ui/views.js';
@@ -149,6 +150,13 @@ A.downloadFile = async (id) => {
   if (!wasCached) toast('Downloading MP3…');
   try {
     const blob = await resolveBlob(track);
+    try {
+      const res = await saveBlobToFolder(filename, blob);
+      if (res && res.saved) {
+        toast('Saved ' + filename + ' to ' + res.folderLabel);
+        return;
+      }
+    } catch {}
     downloadBlob(filename, blob);
     toast('Saved ' + filename + ' to Downloads');
   } catch (e) {

@@ -9,6 +9,7 @@ import { livePlaylists, getTrackStats } from '../state/crdt.js';
 import { listeningMetrics } from '../library/metrics.js';
 import * as idb from '../storage/idb.js';
 import { APP_VERSION, releaseLabel } from '../version.js';
+import { supportsFolderPicker, getSavedFolder, folderDisplayLabel, pickDownloadFolder, clearDownloadFolder, listFolderFiles } from '../drive/downloadFolder.js';
 import { attachPullToRefresh } from './pullRefresh.js';
 import { ACK_POLL_MS, ACK_WAIT_MS, POLL_MS, SEND_LOGS_PENDING, commandResultMessage, createExporterPoller, pendingLabel, readExporterHeartbeat, renderExporterPanel, sendLogsConfirmed, writeExporterCommand } from '../suno/exporter.js';
 import { activeMusicManagerAccountName, getMusicManagerHook, getMusicManagerHookRecord } from '../upmaster/hook.js';
@@ -360,6 +361,7 @@ function stat(label, value, id) { return '<div class="stat" data-testid="stat-' 
 export function offlineView(ctx, root) {
   const suno = { kind: null, status: null, pending: '', awaitingAck: false, pendingId: '', pendingAction: '', pendingAt: '', logsSentAtBefore: '', logsStatusBefore: '', message: '', logOpen: false, failedOpen: false };
   const proxyUi = { manualOpen: false, tokenValue: '' };
+  const folderUi = { open: false, loading: false, files: null, error: '' };
   let alive = true;
   let ackTimer = 0;
   const paintSuno = () => {
@@ -414,7 +416,7 @@ export function offlineView(ctx, root) {
   const render = async () => {
     const sync = ctx.sync.status; const ad = ctx.adapter;
     const prog = ctx.downloads.progress();
-    const [est, lru, persisted, pinnedBytes] = await Promise.all([idb.storageEstimate(), idb.lruInfo(), idb.isPersisted(), idb.pinnedSize()]);
+    const [est, lru, persisted, pinnedBytes, savedFolder] = await Promise.all([idb.storageEstimate(), idb.lruInfo(), idb.isPersisted(), idb.pinnedSize(), getSavedFolder()]);
     if (!alive) return;
     const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
     const conn = ad.kind === 'mock' ? '<span class="dot ok"></span>Demo library (no Google account)' : !ad.isConfigured() ? '<span class="dot"></span>Not set up' : ad.hasValidToken() ? '<span class="dot ok"></span>Connected to Google Drive' : '<span class="dot warn"></span>Signed out — your library still works offline';
@@ -423,6 +425,25 @@ export function offlineView(ctx, root) {
     const syncLabel = { idle: 'Not synced yet', ok: 'Up to date', syncing: sync.message || 'Syncing…', error: 'Could not sync: ' + sync.message, auth: 'Reconnect to sync', offline: 'Offline — will sync later' }[sync.state] || '';
     const dlPct = prog.total ? (prog.fraction != null ? prog.fraction : ((prog.done + prog.failed) / prog.total)) * 100 : 0;
     const dlBytes = prog.running && (prog.bytesReceived || prog.bytesTotal) ? ' · ' + fmtBytes(prog.bytesReceived || 0) + (prog.bytesTotal ? ' / ' + fmtBytes(prog.bytesTotal) : '') : '';
+    const canPickFolder = supportsFolderPicker();
+    const folderLabel = folderDisplayLabel(savedFolder);
+    const folderListHtml = folderUi.open ? (
+      folderUi.loading ? '<p class="muted small">Reading folder…</p>' :
+      folderUi.error ? '<p class="muted small">' + escapeHtml(folderUi.error) + '</p>' :
+      folderUi.files && folderUi.files.length ? '<div class="muted small" data-testid="dl-folder-files" style="max-height:180px;overflow:auto;margin-top:8px;border-top:1px solid var(--line);padding-top:8px">' +
+        folderUi.files.map((f) => '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span dir="auto" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(f.name) + '</span><span style="flex-shrink:0">' + fmtBytes(f.size) + '</span></div>').join('') +
+        '</div>' : '<p class="muted small" data-testid="dl-folder-empty">No files saved in this folder yet.</p>'
+    ) : '';
+    const downloadFolderPanel = '<section class="panel span2" data-testid="dl-folder-panel"><h2 class="sec-h">' + icon('folder', 18) + 'Download Folder</h2>' + (
+      canPickFolder
+        ? '<p class="conn" data-testid="dl-folder-status">' + (folderLabel ? '<span class="dot ok"></span>Saving MP3s to <b>' + escapeHtml(folderLabel) + '</b>' : '<span class="dot"></span>Browser default Downloads (choose Downloads to auto-save into <b>Downloads / MusicMan</b>)') + '</p>' +
+          '<p class="muted small">Pick your Downloads folder (or any folder) and MusicMan will automatically create and save MP3s inside a <b>MusicMan</b> subfolder.</p>' +
+          '<div class="row-btns"><button class="btn primary sm" data-o="folder-pick" data-testid="folder-pick">' + icon('folder', 16) + (folderLabel ? 'Change Folder…' : 'Choose Folder…') + '</button>' +
+          (folderLabel ? '<button class="btn tonal sm" data-o="folder-browse" data-testid="folder-browse">' + (folderUi.open ? 'Refresh Files' : 'Explore Folder') + '</button><button class="btn ghost sm" data-o="folder-reset" data-testid="folder-reset">Reset</button>' : '') + '</div>' +
+          folderListHtml
+        : '<p class="conn" data-testid="dl-folder-status"><span class="dot"></span>Managed by Safari Downloads</p>' +
+          '<p class="muted small">On iPhone and iPad, Safari does not let web apps pick subfolders directly. To save every MP3 into a <b>MusicMan</b> folder, open <b>iOS Settings → Apps → Safari → Downloads → Other…</b> and pick or create a <b>MusicMan</b> folder in Files once.</p>'
+    ) + '</section>';
     const html = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Settings</h1></div></header><div class="o-grid">' +
       '<section class="panel"><h2 class="sec-h">' + icon('cloud', 18) + 'Google Drive</h2><p class="conn" data-testid="conn-status">' + conn + '</p><div class="row-btns">' +
         (ad.kind !== 'mock' && ad.isConfigured() && !ad.hasValidToken() ? '<button class="btn primary sm" data-o="connect" data-testid="connect">Connect Google Drive</button>' : '') +
@@ -438,6 +459,7 @@ export function offlineView(ctx, root) {
         '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + dlBytes + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
         '<div class="row-btns"><button class="btn primary sm" data-o="dl-all" data-testid="dl-all">Download All</button><button class="btn tonal sm" data-o="dl-filtered" data-testid="dl-filtered">Download Library View (' + ctx.actions.currentFilteredIds().length + ')</button><button class="btn tonal sm" data-o="dl-top" data-testid="dl-top">Download Top Rated</button>' + (prog.running ? '<button class="btn ghost sm" data-o="dl-cancel" data-testid="dl-cancel">Cancel</button>' : '') + '<button class="btn danger-ghost sm" data-o="dl-clear" data-testid="dl-clear">Remove All Downloads</button></div>' +
         '<p class="muted small" data-testid="dl-filtered-note">Library View uses the search and filters set on the Library tab: <b>' + escapeHtml(ctx.actions.filterSummary()) + '</b></p></section>' +
+      downloadFolderPanel +
       '<section class="panel"><h2 class="sec-h">Storage</h2><div class="meter" data-testid="storage-meter"><i style="width:' + pct.toFixed(1) + '%"></i></div><p class="muted small">' + fmtBytes(est.usage) + ' used of ' + fmtBytes(est.quota) + ' available to this app' + (persisted ? ' · protected from cleanup' : '') + '</p>' + (persisted ? '' : '<div class="row-btns"><button class="btn tonal sm" data-o="persist">Keep downloads safe</button></div>') + '</section>' +
       '<section class="panel"><h2 class="sec-h">Auto-cache</h2><p class="muted small" data-testid="lru-info">Up to ' + idb.LRU_MAX + ' songs you streamed (about ' + fmtBytes(idb.LRU_MAX_BYTES) + ') stay cached for instant replay, and the next songs in your queue are kept. Now: ' + lru.count + ' songs, ' + fmtBytes(lru.size) + '.</p><div class="row-btns"><button class="btn tonal sm" data-o="lru-clear" data-testid="lru-clear">Clear cache</button></div></section>' +
       '<section class="panel"><h2 class="sec-h">' + icon('sparkle', 18) + 'About</h2><p class="muted small" data-testid="about-version">MusicMan <b>v' + APP_VERSION + '</b>' + (releaseLabel() ? ' · Released ' + escapeHtml(releaseLabel()) : '') + '</p><div class="row-btns"><button class="btn tonal sm" data-o="whatsnew" data-testid="about-whatsnew">What\'s new</button><button class="btn tonal sm" data-o="checkupdate" data-testid="about-check">Check for updates</button></div></section>' +
@@ -518,6 +540,36 @@ export function offlineView(ctx, root) {
     else if (a === 'lru-clear') { await idb.clearLru(); toast('Cache cleared'); render(); }
     else if (a === 'whatsnew') ctx.updates && ctx.updates.openWhatsNew();
     else if (a === 'checkupdate') { const r = ctx.updates && await ctx.updates.check({ force: true }); toast(!r ? 'Couldn’t check right now' : r.kind === 'available' ? 'Version ' + r.info.version + ' is ready' : 'You’re on the latest version'); }
+    else if (a === 'folder-pick') {
+      try {
+        const res = await pickDownloadFolder();
+        folderUi.open = true; folderUi.loading = true; folderUi.error = ''; render();
+        const listing = await listFolderFiles();
+        folderUi.loading = false; folderUi.files = listing.files;
+        toast('Downloads will save to ' + res.label);
+        render();
+      } catch (err) {
+        if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not choose folder', { kind: 'err' });
+      }
+    }
+    else if (a === 'folder-browse') {
+      folderUi.open = true; folderUi.loading = true; folderUi.error = ''; render();
+      try {
+        const listing = await listFolderFiles();
+        folderUi.loading = false;
+        if (listing.permissionDenied) { folderUi.error = 'Folder permission needed — tap Change Folder to grant access.'; folderUi.files = []; }
+        else { folderUi.files = listing.files; }
+      } catch (err) {
+        folderUi.loading = false; folderUi.error = (err && err.message) || 'Could not read folder';
+      }
+      render();
+    }
+    else if (a === 'folder-reset') {
+      await clearDownloadFolder();
+      folderUi.open = false; folderUi.files = null; folderUi.error = '';
+      toast('Reset to browser default Downloads');
+      render();
+    }
     else if (a === 'export') A.exportState();
   };
   root.onchange = (e) => { const i = e.target.closest('[data-testid="import-state"]'); if (i && i.files[0]) { ctx.actions.importState(i.files[0]).then(render); i.value = ''; } };
