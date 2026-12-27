@@ -16,6 +16,12 @@ import {
 
 const CONFIG_KEY = 'dmp:authConfig:v1';
 const DEFAULT_API_BASE = 'https://us-central1-onetaskonly-app.cloudfunctions.net/musicmanApi';
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyB5UiDE9s0xjWeYa4OQ1LLJ63EwPVoSLrA',
+  authDomain: 'onetaskonly-app.firebaseapp.com',
+  projectId: 'onetaskonly-app',
+  appId: '1:1017463520129:web:b4d8ca01864dfb2a35c680',
+};
 
 export function getAuthSettings() {
   try {
@@ -24,14 +30,14 @@ export function getAuthSettings() {
   } catch {}
   return {
     apiBase: DEFAULT_API_BASE,
-    firebase: null, // { apiKey, authDomain, projectId, appId }
+    firebase: { ...DEFAULT_FIREBASE_CONFIG },
   };
 }
 
 export function saveAuthSettings(cfg) {
   const next = {
     apiBase: String((cfg && cfg.apiBase) || DEFAULT_API_BASE).replace(/\/+$/, ''),
-    firebase: (cfg && cfg.firebase && cfg.firebase.apiKey && cfg.firebase.projectId) ? cfg.firebase : null,
+    firebase: (cfg && cfg.firebase && cfg.firebase.apiKey && cfg.firebase.projectId) ? cfg.firebase : { ...DEFAULT_FIREBASE_CONFIG },
   };
   try { localStorage.setItem(CONFIG_KEY, JSON.stringify(next)); } catch {}
   return next;

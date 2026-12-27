@@ -5,6 +5,7 @@ export const DEFAULT_OWNER_EMAILS = [
   'ydanziger20@gmail.com',
   'weremarried15years@gmail.com',
   'zackpurelooker@gmail.com',
+  'rabbidanziger@hocsouthbend.com',
 ];
 
 export const PROD_ORIGINS = new Set([

@@ -7,9 +7,8 @@ import { createMusicManApiHandler, DEFAULT_OWNER_EMAILS } from './musicmanApi.mj
 
 if (!getApps().length) initializeApp();
 
-const GOOGLE_DRIVE_CLIENT_ID = defineSecret('MUSICMAN_DRIVE_CLIENT_ID');
-const GOOGLE_DRIVE_CLIENT_SECRET = defineSecret('MUSICMAN_DRIVE_CLIENT_SECRET');
-const GOOGLE_DRIVE_REFRESH_TOKEN = defineSecret('MUSICMAN_DRIVE_REFRESH_TOKEN');
+const GOOGLE_DRIVE_CLIENT_ID = defineSecret('MUSICMAN_OAUTH_CLIENT_ID');
+const GOOGLE_DRIVE_CLIENT_SECRET = defineSecret('MUSICMAN_OAUTH_CLIENT_SECRET');
 const AUDIO_HMAC_SECRET = defineSecret('MUSICMAN_AUDIO_HMAC_SECRET');
 
 const INDEX_FILE_ID = process.env.MUSICMAN_INDEX_FILE_ID || '1X0p6hAlUEf_viBEfwu-661RPLrUzeCnF';
@@ -17,17 +16,30 @@ const EXTRA_FILE_ID = process.env.MUSICMAN_EXTRA_FILE_ID || '1F-yGAYHCF3qmUW1cXp
 
 let cachedToken = { access_token: '', expiresAt: 0 };
 
+async function loadDriveRefreshToken() {
+  if (process.env.MUSICMAN_DRIVE_REFRESH_TOKEN) {
+    return process.env.MUSICMAN_DRIVE_REFRESH_TOKEN;
+  }
+  const snap = await getFirestore().collection('_musicman_auth').doc('session').get();
+  const data = snap.exists ? snap.data() : null;
+  if (!data || !data.refreshToken) {
+    throw new Error('Google Drive refresh token not linked in _musicman_auth/session');
+  }
+  return String(data.refreshToken);
+}
+
 async function mintOwnerAccessToken() {
   if (cachedToken.access_token && cachedToken.expiresAt - Date.now() > 60_000) {
     return { access_token: cachedToken.access_token, expires_in: Math.floor((cachedToken.expiresAt - Date.now()) / 1000) };
   }
+  const refreshToken = await loadDriveRefreshToken();
   const resp = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       client_id: GOOGLE_DRIVE_CLIENT_ID.value(),
       client_secret: GOOGLE_DRIVE_CLIENT_SECRET.value(),
-      refresh_token: GOOGLE_DRIVE_REFRESH_TOKEN.value(),
+      refresh_token: refreshToken,
       grant_type: 'refresh_token',
     }),
   });
@@ -90,7 +102,6 @@ export const musicmanApi = onRequest(
     secrets: [
       GOOGLE_DRIVE_CLIENT_ID,
       GOOGLE_DRIVE_CLIENT_SECRET,
-      GOOGLE_DRIVE_REFRESH_TOKEN,
       AUDIO_HMAC_SECRET,
     ],
   },
