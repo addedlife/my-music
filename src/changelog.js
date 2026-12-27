@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.26.0',
+    notes: [
+      'Every song row now shows its play count inline with a play icon and number across your library and playlists.',
+      'Library has a Stack button that groups songs sharing a name into expandable Apple-notification-style stacks.',
+    ],
+  },
+  {
     version: '2.25.0',
     notes: [
       'Suno Exporter in Settings now labels Refresh as Status Check, notes under Restart that it starts from untouched songs, and adds Retry Failed to re-queue failed songs.',

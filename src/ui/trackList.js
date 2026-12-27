@@ -61,7 +61,7 @@ export class VirtualList {
   destroy() { this.scroller.removeEventListener('scroll', this.onScroll); this.ro.disconnect(); }
 }
 
-export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false } = {}) {
+export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false, inStack = false } = {}) {
   const st = ctx.store.stats(t.fileId);
   const isCur = ctx.engine.currentId === t.fileId;
   const playing = isCur && ctx.engine.isPlaying;
@@ -72,8 +72,10 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   const source = escapeHtml(rowSource(t.model) || '');
   const archive = escapeHtml(t.archive || '');
   const sub = (source || '') + (archive ? '<span class="row-arch">' + (source ? ' · ' : '') + archive + '</span>' : '');
+  const plays = Number(st.plays) || 0;
+  const playsHtml = '<span class="row-plays' + (plays ? '' : ' zero') + '" data-testid="row-plays" title="' + plays + ' play' + (plays === 1 ? '' : 's') + '" aria-label="' + plays + ' play' + (plays === 1 ? '' : 's') + '">' + icon('play', 10) + '<span>' + plays + '</span></span>';
   const uploadedHtml = uploaded ? '<span class="row-up" data-testid="uploaded-ago">' + escapeHtml(uploaded) + '</span>' : '';
-  const subHtml = (main) => '<div class="row-sub">' + (main ? '<span class="row-sub-main">' + main + '</span>' : '') + uploadedHtml + '</div>';
+  const subHtml = (main, showPlays = false) => '<div class="row-sub">' + (showPlays ? playsHtml : '') + (main ? '<span class="row-sub-main">' + main + '</span>' : '') + uploadedHtml + '</div>';
   const dl = off ? '<button class="ic dl on" data-act="dl" aria-label="Downloaded — remove" title="Saved offline" data-testid="row-offline">' + icon('offline', 20) + '</button>'
     : dling ? '<button class="ic dl busy" data-act="dl" aria-label="Downloading">' + '<span class="spinner"></span></button>'
     : '<button class="ic dl" data-act="dl" aria-label="Download for offline" data-testid="row-download">' + icon('download', 19) + '</button>';
@@ -85,9 +87,9 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
       '<button class="ic" data-act="down" aria-label="Move down" data-testid="row-down"' + (index >= total - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 19) + '</button>' +
       '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
   }
-  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
+  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
-    '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub + (st.plays ? (sub ? ' · ' : '') + '<span class="plays">' + st.plays + ' play' + (st.plays > 1 ? 's' : '') + '</span>' : '')) + '</div>' +
+    '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
     '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' +
@@ -95,6 +97,40 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
     '<span class="row-dur">' + escapeHtml(t.durationText || '') + '</span>' +
     '<button class="ic more" data-act="more" aria-label="More actions" data-testid="row-more">' + icon('more', 19) + '</button>' +
     '</div>';
+}
+
+
+export function stackRowHtml(item, ctx) {
+  const lead = item.lead;
+  const totalPlays = item.tracks.reduce((sum, t) => sum + (Number(ctx.store.stats(t.fileId).plays) || 0), 0);
+  const hasCur = item.tracks.some((t) => ctx.engine.currentId === t.fileId);
+  const playing = hasCur && ctx.engine.isPlaying;
+  const source = escapeHtml(rowSource(lead.model) || '');
+  const playsHtml = '<span class="row-plays' + (totalPlays ? '' : ' zero') + '" data-testid="stack-plays" title="' + totalPlays + ' total play' + (totalPlays === 1 ? '' : 's') + '">' + icon('play', 10) + '<span>' + totalPlays + '</span></span>';
+  const subText = item.count + ' songs' + (source ? ' · ' + source : '');
+  return '<div class="row row-stack' + (hasCur ? ' current' : '') + '" data-id="stack:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-row">' +
+    '<button class="row-art" data-stack-play="' + escapeHtml(item.key) + '" aria-label="Play stack">' + artHtml(lead, 'sm', hasCur) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
+    '<div class="row-meta" data-stack-toggle="' + escapeHtml(item.key) + '" role="button" tabindex="0" aria-expanded="false">' +
+      '<div class="row-title" dir="auto">' + escapeHtml(item.label) + '</div>' +
+      '<div class="row-sub">' + playsHtml + '<span class="row-sub-main">' + subText + '</span></div>' +
+    '</div>' +
+    '<button type="button" class="stack-pill" data-stack-toggle="' + escapeHtml(item.key) + '" data-testid="stack-expand" aria-label="Expand ' + escapeHtml(item.label) + ' stack">' +
+      '<span>' + item.count + '</span>' + icon('chevronDown', 14) +
+    '</button>' +
+  '</div>';
+}
+
+export function stackHeaderHtml(item) {
+  return '<div class="row row-stack-head" data-id="stack-head:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-header">' +
+    '<div class="stack-head-main" data-stack-toggle="' + escapeHtml(item.key) + '" role="button" tabindex="0" aria-expanded="true">' +
+      '<span class="stack-head-ic">' + icon('layers', 16) + '</span>' +
+      '<span class="stack-head-title" dir="auto">' + escapeHtml(item.label) + '</span>' +
+      '<span class="stack-head-cnt">' + item.count + ' songs</span>' +
+    '</div>' +
+    '<button type="button" class="stack-pill open" data-stack-toggle="' + escapeHtml(item.key) + '" data-testid="stack-collapse" aria-label="Collapse ' + escapeHtml(item.label) + ' stack">' +
+      '<span>Show less</span>' + icon('chevronUp', 14) +
+    '</button>' +
+  '</div>';
 }
 
 // Wire delegated row actions for a list host.

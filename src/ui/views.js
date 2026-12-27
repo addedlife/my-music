@@ -1,6 +1,7 @@
 import { icon } from './icons.js';
 import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, modal, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
-import { VirtualList, trackRowHtml, bindRowActions, currentRowH } from './trackList.js';
+import { VirtualList, trackRowHtml, stackRowHtml, stackHeaderHtml, bindRowActions, currentRowH } from './trackList.js';
+import { buildStackedRows } from '../library/stacks.js';
 import { createIndexRail } from './indexRail.js';
 import { escapeHtml, formatLongDuration, formatDuration, shortModel, rowSource, SOURCE_FILTERS } from '../utils/normalize.js';
 import { filterTracks, sortTracks, SORTS, defaultFilters, activeFilterCount, selectedModels, toggleModel, SMART_VIEWS, smartViewTracks, styleKeywords, librarySortOpts } from '../library/query.js';
@@ -24,7 +25,7 @@ export function keepScroll(root, paint) {
 }
 
 // ---------------- shared track list view ----------------
-function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, actionsHtml = '', emptyHtml = '', rail = null, showJustAdded = false }) {
+function listView(ctx, root, { title, subtitle = '', back = false, headerExtra = '', getTracks, removable = false, onRemove, onMove, isEditing = () => false, isStacked = () => false, getExpandedStacks = () => null, onToggleStack = null, actionsHtml = '', emptyHtml = '', rail = null, showJustAdded = false }) {
   // rail: { mode(): 'letters' | 'scrub', label(track): string } puts the fast-scroll strip on the right.
   root.innerHTML = '<div class="scroller" data-testid="view-scroller"><header class="vhead">' +
     (back ? '<button class="back" data-testid="back">' + icon('chevronLeft', 20) + '<span>Playlists</span></button>' : '') +
@@ -34,17 +35,53 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
   const scroller = $('.scroller', root);
   const host = $('.tracks', root);
   let items = [];
-  const vl = new VirtualList({ scroller, host, renderRow: (t, i) => trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length, showJustAdded }) });
+  let displayRows = [];
+  const renderItem = (item, i) => {
+    if (item && item.kind === 'stack') return stackRowHtml(item, ctx);
+    if (item && item.kind === 'stack-header') return stackHeaderHtml(item);
+    const t = item && item.kind === 'track' ? item.track : item;
+    return trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length, showJustAdded, inStack: !!(item && item.inStack) });
+  };
+  const vl = new VirtualList({ scroller, host, renderRow: renderItem });
   bindRowActions(host, ctx, () => items, { onRemove, onMove });
-  const az = rail ? createIndexRail({ root, scroller, host, rowHeight: currentRowH(), getItems: () => items, isActive: () => true, mode: rail.mode, labelFor: rail.label }) : null;
+  const az = rail ? createIndexRail({ root, scroller, host, rowHeight: currentRowH(), getItems: () => displayRows, isActive: () => true, mode: rail.mode, labelFor: rail.label }) : null;
   const update = () => {
     items = getTracks();
-    vl.setItems(items);
+    let stackCount = 0;
+    if (isStacked() && !isEditing()) {
+      const built = buildStackedRows(items, getExpandedStacks());
+      displayRows = built.rows;
+      stackCount = built.stackCount;
+    } else {
+      displayRows = items;
+    }
+    vl.setItems(displayRows);
     if (az) az.update();
-    $('[data-testid="count"]', root).textContent = items.length + (items.length === 1 ? ' song' : ' songs');
+    const baseCount = items.length + (items.length === 1 ? ' song' : ' songs');
+    $('[data-testid="count"]', root).textContent = isStacked() && stackCount ? baseCount + ' · ' + stackCount + (stackCount === 1 ? ' stack' : ' stacks') : baseCount;
     const em = $('.empty', root); em.hidden = items.length > 0; if (!em.hidden) em.innerHTML = typeof emptyHtml === 'function' ? emptyHtml() : emptyHtml;
     $('.list-actions', root).classList.toggle('dim', items.length === 0);
   };
+  host.addEventListener('click', (e) => {
+    const playBtn = e.target.closest('[data-stack-play]');
+    if (playBtn) {
+      e.stopPropagation();
+      const key = playBtn.dataset.stackPlay;
+      const row = displayRows.find((r) => r && r.kind === 'stack' && r.key === key);
+      if (row && row.tracks.length) {
+        const curIn = row.tracks.some((t) => t.fileId === ctx.engine.currentId);
+        if (curIn) ctx.engine.toggle();
+        else ctx.engine.playList(row.tracks.map((t) => t.fileId), 0, { shuffle: false });
+      }
+      return;
+    }
+    const tog = e.target.closest('[data-stack-toggle]');
+    if (tog && onToggleStack) {
+      e.stopPropagation();
+      onToggleStack(tog.dataset.stackToggle);
+      update();
+    }
+  });
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-la]'); if (!b || !items.length) return;
     const ids = items.map((t) => t.fileId);
@@ -80,16 +117,21 @@ export function libraryView(ctx, root) {
     const on = { all: !f.liked && !f.unplayed && !f.unrated && !f.offline && !f.minRating && !f.instrumental, liked: f.liked, unplayed: f.unplayed, unrated: f.unrated, offline: f.offline, rated: f.minRating >= 4, instrumental: f.instrumental };
     const adv = (selectedModels(f).length ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0);
     return '<div class="pills-q">' + p.map(([id, l]) => '<button class="pill' + (on[id] ? ' on' : '') + '" data-pill="' + id + '" data-testid="pill-' + id + '" aria-pressed="' + !!on[id] + '">' + l + '</button>').join('') + '</div>' +
-      '<div class="pills-t"><button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
+      '<div class="pills-t"><button class="pill icon' + (ui.stacked ? ' on' : '') + '" data-testid="stack-btn" aria-pressed="' + !!ui.stacked + '" aria-label="Stack songs by name" title="Stack songs with the same name">' + icon('layers', 16) + '<span class="pl-lbl">Stack</span></button>' +
+      '<button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
       '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + SORTS.find((s) => s.id === ui.sort).label + '</span></button></div>';
   };
   const header = '<div class="search"><span class="s-ic">' + icon('search', 18) + '</span><input type="search" dir="auto" autocomplete="off" spellcheck="false" placeholder="Search songs, lyrics, styles" aria-label="Search" data-testid="search-input" value="' + escapeHtml(ui.query) + '"><button class="s-clear" data-testid="search-clear" aria-label="Clear search"' + (ui.query ? '' : ' hidden') + '>' + icon('x', 14) + '</button></div><div class="pills" data-testid="pills"></div>';
+  if (!ui.expandedStacks) ui.expandedStacks = new Set();
   const v = listView(ctx, root, {
     title: 'Library', headerExtra: header, rail: { mode: () => (ui.sort === 'title' ? 'letters' : 'scrub'), label: (t) => scrubLabel(ctx, ui.sort, t) },
     actionsHtml: '<button class="btn tonal sm" data-testid="download-view" title="Save the songs shown here for offline">' + icon('download', 16) + 'Download</button>',
     getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks, librarySortOpts(ctx.store)),
     emptyHtml: () => ctx.store.tracks.length ? '<div class="empty-ic">' + icon('search', 28) + '</div><h3>No matches</h3><p>Try a different word or clear your filters.</p><button class="btn tonal sm" data-testid="clear-filters">Clear search & filters</button>' : emptyLibraryHtml(ctx),
     showJustAdded: true,
+    isStacked: () => !!ui.stacked,
+    getExpandedStacks: () => ui.expandedStacks,
+    onToggleStack: (key) => { if (ui.expandedStacks.has(key)) ui.expandedStacks.delete(key); else ui.expandedStacks.add(key); },
   });
   const ptr = attachPullToRefresh(v.scroller, {
     host: root,
@@ -117,6 +159,8 @@ export function libraryView(ctx, root) {
       else f[id] = !f[id];
       renderPills(); v.update(); return;
     }
+    const stb = e.target.closest('[data-testid="stack-btn"]');
+    if (stb) { ui.stacked = !ui.stacked; if (!ui.stacked && ui.expandedStacks) ui.expandedStacks.clear(); renderPills(); v.update(); return; }
     const fb = e.target.closest('[data-testid="filters-btn"]');
     if (fb) { openFilters(fb); return; }
     const sb = e.target.closest('[data-testid="sort-btn"]');
