@@ -205,6 +205,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .sx-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin:10px 0 4px}
 .sx-meta dt{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut2);margin:0 0 2px}
 .sx-meta dd{margin:0;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sx-actions{align-items:flex-start}
+.sx-btn-stack{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px}
+.sx-btn-note{font-size:11px;line-height:1.25;color:var(--mut);padding-left:2px}
 .sx-fold{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
 .sx-fold summary{cursor:pointer;font-weight:650;font-size:13.5px;color:var(--mut);list-style:none;display:flex;align-items:center;gap:6px;min-height:36px}
 .sx-fold summary::-webkit-details-marker{display:none}

@@ -54,10 +54,11 @@ describe('suno exporter formatting and heartbeat', () => {
   it('picks Pause, Resume or Start and builds a Drive command payload', () => {
     expect(primaryControl({ state: 'running' })).toMatchObject({ action: 'pause' });
     expect(primaryControl({ state: 'paused' })).toMatchObject({ action: 'resume' });
-    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop', 'restart', 'send_logs']);
-    expect(visibleActions(normalizeStatus(sample)).map((a) => a.label)).not.toContain('Retry Failed');
-    expect(visibleActions(normalizeStatus({ ...sample, state: 'paused', running: false, paused: true })).map((a) => a.action)).toEqual(['resume', 'stop', 'restart', 'send_logs']);
-    expect(visibleActions(normalizeStatus({ ...sample, state: 'stopped', running: false, paused: false })).map((a) => a.action)).toEqual(['start', 'restart', 'send_logs']);
+    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop', 'restart', 'retry_failed', 'send_logs']);
+    expect(visibleActions(normalizeStatus(sample)).find((a) => a.action === 'retry_failed')).toMatchObject({ label: 'Retry Failed', disabled: false });
+    expect(visibleActions(normalizeStatus({ ...sample, counts: { ...sample.counts, failed: 0 }, recentFailed: [] })).find((a) => a.action === 'retry_failed')).toMatchObject({ disabled: true });
+    expect(visibleActions(normalizeStatus({ ...sample, state: 'paused', running: false, paused: true })).map((a) => a.action)).toEqual(['resume', 'stop', 'restart', 'retry_failed', 'send_logs']);
+    expect(visibleActions(normalizeStatus({ ...sample, state: 'stopped', running: false, paused: false })).map((a) => a.action)).toEqual(['start', 'restart', 'retry_failed', 'send_logs']);
     expect(makeCommand('pause', 1700000000000)).toEqual({
       id: 'cmd-1700000000000', action: 'pause', requestedAt: '2023-11-14T22:13:20.000Z', source: 'musicman-settings',
     });
@@ -98,8 +99,10 @@ describe('suno exporter markup', () => {
     expect(html).not.toContain('line 5');
     expect(html).toContain('Broken Song');
     expect(html).toContain('28.5/hr');
-    expect(html).not.toContain('Retry Failed');
-    expect(html).not.toContain('suno-retry_failed');
+    expect(html).toContain('Status Check');
+    expect(html).toContain('Starts from untouched songs');
+    expect(html).toContain('Retry Failed');
+    expect(html).toContain('suno-retry_failed');
     expect(html).not.toContain('heartbeat');
     expect(html).not.toContain('127.0.0.1');
   });

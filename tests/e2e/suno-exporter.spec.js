@@ -49,9 +49,10 @@ test('Settings Suno Exporter shows the Drive heartbeat, progress, songs, actions
   await expect(card.getByTestId('suno-restart')).toBeVisible();
   await expect(card.getByTestId('suno-send_logs')).toBeVisible();
   await expect(card.getByTestId('suno-send_logs')).toHaveText('Send Logs');
-  await expect(card.getByTestId('suno-retry_failed')).toHaveCount(0);
-  await expect(card).not.toContainText('Retry Failed');
-  await expect(card.getByTestId('suno-refresh')).toBeVisible();
+  await expect(card.getByTestId('suno-restart-note')).toHaveText('Starts from untouched songs');
+  await expect(card.getByTestId('suno-retry_failed')).toBeVisible();
+  await expect(card.getByTestId('suno-retry_failed')).toHaveText('Retry Failed');
+  await expect(card.getByTestId('suno-refresh')).toHaveText('Status Check');
   await card.getByTestId('suno-log').locator('summary').click();
   await expect(card.getByTestId('suno-log-body')).toContainText('synced Heading West!');
   await card.getByTestId('suno-failed').locator('summary').click();
