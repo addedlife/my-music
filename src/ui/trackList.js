@@ -61,7 +61,7 @@ export class VirtualList {
   destroy() { this.scroller.removeEventListener('scroll', this.onScroll); this.ro.disconnect(); }
 }
 
-export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false, inStack = false, inStackLast = false, swoop = false, stackIndex = 0 } = {}) {
+export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false, inStack = false, inStackLast = false, swoop = false, stackIndex = 0, shiftY = 0 } = {}) {
   const st = ctx.store.stats(t.fileId);
   const isCur = ctx.engine.currentId === t.fileId;
   const playing = isCur && ctx.engine.isPlaying;
@@ -87,8 +87,16 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
       '<button class="ic" data-act="down" aria-label="Move down" data-testid="row-down"' + (index >= total - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 19) + '</button>' +
       '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
   }
-  const swoopAttr = swoop ? ' style="--swoop-d:' + (Math.min(stackIndex, 6) * 26) + 'ms"' : '';
-  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + (inStackLast ? ' in-stack-last' : '') + (swoop ? ' swoop-in' : '') + '"' + swoopAttr + ' data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
+  let animCls = '';
+  let animStyle = '';
+  if (swoop) {
+    animCls = stackIndex === 0 ? ' apple-anchor' : ' apple-fan';
+    if (stackIndex > 0) animStyle = ' style="--fan-y:' + (Math.min(stackIndex, 6) * 56) + 'px;--fan-d:' + (Math.min(stackIndex - 1, 5) * 18) + 'ms"';
+  } else if (shiftY) {
+    animCls = ' apple-shift';
+    animStyle = ' style="--shift-y:' + shiftY + 'px"';
+  }
+  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + (inStackLast ? ' in-stack-last' : '') + animCls + '"' + animStyle + ' data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
@@ -101,7 +109,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
 }
 
 
-export function stackRowHtml(item, ctx, { swoop = false } = {}) {
+export function stackRowHtml(item, ctx, { swoop = false, shiftY = 0 } = {}) {
   const lead = item.lead;
   const totalPlays = item.tracks.reduce((sum, t) => sum + (Number(ctx.store.stats(t.fileId).plays) || 0), 0);
   const hasCur = item.tracks.some((t) => ctx.engine.currentId === t.fileId);
@@ -109,7 +117,10 @@ export function stackRowHtml(item, ctx, { swoop = false } = {}) {
   const source = escapeHtml(rowSource(lead.model) || '');
   const playsHtml = '<span class="row-plays' + (totalPlays ? '' : ' zero') + '" data-testid="stack-plays" title="' + totalPlays + ' total play' + (totalPlays === 1 ? '' : 's') + '">' + icon('play', 10) + '<span>' + totalPlays + '</span></span>';
   const subText = item.count + ' songs' + (source ? ' · ' + source : '');
-  return '<div class="row row-stack' + (hasCur ? ' current' : '') + (swoop ? ' swoop-close' : '') + '" data-id="stack:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-row">' +
+  const depth = item.count >= 3 ? '3' : '2';
+  const animCls = swoop ? ' apple-gather' : (shiftY ? ' apple-shift' : '');
+  const animStyle = !swoop && shiftY ? ' style="--shift-y:' + shiftY + 'px"' : '';
+  return '<div class="row row-stack' + (hasCur ? ' current' : '') + animCls + '"' + animStyle + ' data-depth="' + depth + '" data-id="stack:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-row">' +
     '<button class="row-art" data-stack-play="' + escapeHtml(item.key) + '" aria-label="Play stack">' + artHtml(lead, 'sm', hasCur) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-stack-toggle="' + escapeHtml(item.key) + '" role="button" tabindex="0" aria-expanded="false">' +
       '<div class="row-title" dir="auto">' + escapeHtml(item.label) + '</div>' +
@@ -121,8 +132,10 @@ export function stackRowHtml(item, ctx, { swoop = false } = {}) {
   '</div>';
 }
 
-export function stackHeaderHtml(item, { swoop = false } = {}) {
-  return '<div class="row row-stack-head' + (swoop ? ' swoop-in' : '') + '" data-id="stack-head:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-header">' +
+export function stackHeaderHtml(item, { swoop = false, shiftY = 0 } = {}) {
+  const animCls = swoop ? ' apple-head-in' : (shiftY ? ' apple-shift' : '');
+  const animStyle = !swoop && shiftY ? ' style="--shift-y:' + shiftY + 'px"' : '';
+  return '<div class="row row-stack-head' + animCls + '"' + animStyle + ' data-id="stack-head:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-header">' +
     '<div class="stack-head-main" data-stack-toggle="' + escapeHtml(item.key) + '" role="button" tabindex="0" aria-expanded="true">' +
       '<span class="stack-head-ic">' + icon('layers', 16) + '</span>' +
       '<span class="stack-head-title" dir="auto">' + escapeHtml(item.label) + '</span>' +

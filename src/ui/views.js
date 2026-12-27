@@ -37,10 +37,23 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
   let items = [];
   let displayRows = [];
   let stackAnim = null;
-  const isAnim = (key, kind) => !!(stackAnim && stackAnim.key === key && stackAnim.kind === kind && (Date.now() - stackAnim.at) < 420);
+  const activeAnim = () => (stackAnim && (Date.now() - stackAnim.at) < 440 ? stackAnim : null);
+  const shiftFor = (i) => {
+    const a = activeAnim();
+    if (!a || !a.deltaPx) return 0;
+    if (a.kind === 'expand' && i > a.endIdx) return -a.deltaPx;
+    if (a.kind === 'collapse' && i > a.startIdx) return a.deltaPx;
+    return 0;
+  };
   const renderItem = (item, i) => {
-    if (item && item.kind === 'stack') return stackRowHtml(item, ctx, { swoop: isAnim(item.key, 'collapse') });
-    if (item && item.kind === 'stack-header') return stackHeaderHtml(item, { swoop: isAnim(item.key, 'expand') });
+    const a = activeAnim();
+    const shiftY = shiftFor(i);
+    if (item && item.kind === 'stack') {
+      return stackRowHtml(item, ctx, { swoop: !!(a && a.kind === 'collapse' && a.key === item.key), shiftY });
+    }
+    if (item && item.kind === 'stack-header') {
+      return stackHeaderHtml(item, { swoop: !!(a && a.kind === 'expand' && a.key === item.key), shiftY });
+    }
     const t = item && item.kind === 'track' ? item.track : item;
     return trackRowHtml(t, ctx, {
       removable,
@@ -51,7 +64,8 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
       inStack: !!(item && item.inStack),
       inStackLast: !!(item && item.inStackLast),
       stackIndex: (item && item.stackIndex) || 0,
-      swoop: !!(item && item.inStack && isAnim(item.stackKey, 'expand')),
+      swoop: !!(item && item.inStack && a && a.kind === 'expand' && a.key === item.stackKey),
+      shiftY,
     });
   };
   const vl = new VirtualList({ scroller, host, renderRow: renderItem });
@@ -92,7 +106,18 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
       e.stopPropagation();
       const key = tog.dataset.stackToggle;
       const wasOpen = !!(getExpandedStacks && getExpandedStacks().has(key));
-      stackAnim = { key, kind: wasOpen ? 'collapse' : 'expand', at: Date.now() };
+      const idx = displayRows.findIndex((r) => r && r.key === key && (r.kind === 'stack' || r.kind === 'stack-header'));
+      const row = idx >= 0 ? displayRows[idx] : null;
+      const count = row ? (row.count || 0) : 0;
+      const deltaPx = Math.min(count * currentRowH(), 480);
+      stackAnim = {
+        key,
+        kind: wasOpen ? 'collapse' : 'expand',
+        startIdx: idx >= 0 ? idx : 0,
+        endIdx: idx >= 0 ? idx + count : 0,
+        deltaPx,
+        at: Date.now(),
+      };
       onToggleStack(key);
       update();
     }
