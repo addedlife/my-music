@@ -1,1 +1,1 @@
-{"version":"2.29.0","build":"7e69bbbbd75e","buildTime":"2026-12-27T06:35:54.760Z","minSafeVersion":"0.0.0","notes":["Stack cover art now aligns pixel-for-pixel with regular songs, and expanding or collapsing a stack plays a smooth Apple-style swoop animation."]}
+{"version":"2.30.0","build":"4fb10d1030fb","buildTime":"2026-12-27T06:41:34.494Z","minSafeVersion":"0.0.0","notes":["Aligned the top-right theme and bug buttons below the status bar on one row, and added a smooth fade and divider so filter pills never look chopped off."]}
