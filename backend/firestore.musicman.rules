@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInVerified() {
+      return request.auth != null
+        && request.auth.uid != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function isActiveUser(uid) {
+      return signedInVerified()
+        && request.auth.uid == uid
+        && exists(/databases/$(database)/documents/musicman_users/$(uid))
+        && get(/databases/$(database)/documents/musicman_users/$(uid)).data.status == 'active';
+    }
+
+    function validPlayerState(data) {
+      return data.keys().hasOnly(['schema', 'tracks', 'playlists', 'recentHistory', 'updatedAt'])
+        && data.schema is int
+        && data.tracks is map
+        && data.playlists is map
+        && data.recentHistory is list
+        && data.recentHistory.size() <= 500
+        && data.updatedAt is number;
+    }
+
+    // User directory: users may only read their own profile; all writes go through Admin SDK.
+    match /musicman_users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+
+      // Per-user CRDT ratings, likes, play counts, notes, and playlists.
+      // Split read vs write rules so request.resource is never evaluated on read.
+      match /data/playerState {
+        allow read: if isActiveUser(uid);
+        allow create, update: if isActiveUser(uid) && validPlayerState(request.resource.data);
+        allow delete: if false;
+      }
+    }
+
+    // Pre-approved invites, global settings, audit logs, and rate limits: Admin SDK only.
+    match /musicman_invites/{emailHash} {
+      allow read, write: if false;
+    }
+    match /musicman_config/{docId} {
+      allow read, write: if false;
+    }
+    match /musicman_audit_log/{logId} {
+      allow read, write: if false;
+    }
+    match /musicman_rate_limits/{key} {
+      allow read, write: if false;
+    }
+  }
+}

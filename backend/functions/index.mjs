@@ -1,0 +1,112 @@
+import { onRequest } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { createMusicManApiHandler, DEFAULT_OWNER_EMAILS } from './musicmanApi.mjs';
+
+if (!getApps().length) initializeApp();
+
+const GOOGLE_DRIVE_CLIENT_ID = defineSecret('MUSICMAN_DRIVE_CLIENT_ID');
+const GOOGLE_DRIVE_CLIENT_SECRET = defineSecret('MUSICMAN_DRIVE_CLIENT_SECRET');
+const GOOGLE_DRIVE_REFRESH_TOKEN = defineSecret('MUSICMAN_DRIVE_REFRESH_TOKEN');
+const AUDIO_HMAC_SECRET = defineSecret('MUSICMAN_AUDIO_HMAC_SECRET');
+
+const INDEX_FILE_ID = process.env.MUSICMAN_INDEX_FILE_ID || '1X0p6hAlUEf_viBEfwu-661RPLrUzeCnF';
+const EXTRA_FILE_ID = process.env.MUSICMAN_EXTRA_FILE_ID || '1F-yGAYHCF3qmUW1cXpVIJa60CeJuUOPp';
+
+let cachedToken = { access_token: '', expiresAt: 0 };
+
+async function mintOwnerAccessToken() {
+  if (cachedToken.access_token && cachedToken.expiresAt - Date.now() > 60_000) {
+    return { access_token: cachedToken.access_token, expires_in: Math.floor((cachedToken.expiresAt - Date.now()) / 1000) };
+  }
+  const resp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: GOOGLE_DRIVE_CLIENT_ID.value(),
+      client_secret: GOOGLE_DRIVE_CLIENT_SECRET.value(),
+      refresh_token: GOOGLE_DRIVE_REFRESH_TOKEN.value(),
+      grant_type: 'refresh_token',
+    }),
+  });
+  if (!resp.ok) throw new Error('Drive token refresh failed (' + resp.status + ')');
+  const data = await resp.json();
+  cachedToken = {
+    access_token: data.access_token,
+    expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
+  };
+  return { access_token: data.access_token, expires_in: Number(data.expires_in || 3600) };
+}
+
+async function driveGetJson(fileId) {
+  const { access_token } = await mintOwnerAccessToken();
+  const resp = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+    headers: { Authorization: `Bearer ${access_token}` },
+  });
+  if (!resp.ok) throw new Error('Drive JSON read failed (' + resp.status + ')');
+  return resp.json();
+}
+
+const driveAdapter = {
+  mintOwnerAccessToken,
+  async loadLibraryManifest() {
+    const [idx, extra] = await Promise.all([
+      driveGetJson(INDEX_FILE_ID),
+      driveGetJson(EXTRA_FILE_ID).catch(() => ({ tracks: [], deleted: [] })),
+    ]);
+    const map = new Map();
+    for (const tr of (idx && idx.tracks) || []) if (tr && tr.fileId) map.set(tr.fileId, tr);
+    for (const tr of (extra && extra.tracks) || []) if (tr && tr.fileId) map.set(tr.fileId, { ...(map.get(tr.fileId) || {}), ...tr });
+    return {
+      tracks: Array.from(map.values()),
+      deleted: (extra && extra.deleted) || [],
+    };
+  },
+  async openAudioStream(fileId, { range } = {}) {
+    const { access_token } = await mintOwnerAccessToken();
+    const headers = { Authorization: `Bearer ${access_token}` };
+    if (range) headers.Range = range;
+    const resp = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, { headers });
+    if (!resp.ok && resp.status !== 206) {
+      throw new Error('Drive audio stream failed (' + resp.status + ')');
+    }
+    return {
+      status: resp.status,
+      contentType: resp.headers.get('content-type') || 'audio/mpeg',
+      contentLength: resp.headers.get('content-length'),
+      contentRange: resp.headers.get('content-range'),
+      webStream: resp.body,
+    };
+  },
+};
+
+export const musicmanApi = onRequest(
+  {
+    region: 'us-central1',
+    memory: '512MiB',
+    timeoutSeconds: 120,
+    secrets: [
+      GOOGLE_DRIVE_CLIENT_ID,
+      GOOGLE_DRIVE_CLIENT_SECRET,
+      GOOGLE_DRIVE_REFRESH_TOKEN,
+      AUDIO_HMAC_SECRET,
+    ],
+  },
+  (req, res) => {
+    const ownerEmails = (process.env.MUSICMAN_OWNER_EMAILS || DEFAULT_OWNER_EMAILS.join(','))
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const handler = createMusicManApiHandler({
+      auth: getAuth(),
+      db: getFirestore(),
+      drive: driveAdapter,
+      hmacSecret: AUDIO_HMAC_SECRET.value(),
+      ownerEmails,
+      baseUrl: process.env.MUSICMAN_API_BASE_URL || 'https://us-central1-onetaskonly-app.cloudfunctions.net/musicmanApi',
+    });
+    return handler(req, res);
+  },
+);

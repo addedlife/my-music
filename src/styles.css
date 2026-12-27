@@ -686,3 +686,40 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
   text-decoration: underline;
   margin-left: 4px;
 }
+
+/* ---------- Multi-User Auth Gate & Admin Page ---------- */
+.auth-gate{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg);}
+.auth-card{width:100%;max-width:410px;background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:28px 24px;box-shadow:0 20px 50px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:14px;}
+.auth-brand{display:flex;align-items:center;gap:12px;}
+.auth-brand img{width:40px;height:40px;border-radius:10px;}
+.auth-brand h1{margin:0;font-size:1.35rem;}
+.auth-providers{display:flex;flex-direction:column;gap:10px;}
+.auth-prov-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:11px 14px;}
+.auth-hint{font-size:.8rem;margin:0;line-height:1.4;}
+.auth-sep{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.82rem;}
+.auth-sep::before,.auth-sep::after{content:'';flex:1;height:1px;background:var(--border);}
+.auth-form{display:flex;flex-direction:column;gap:12px;}
+.auth-field{display:flex;flex-direction:column;gap:5px;font-size:.85rem;}
+.auth-field input{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.95rem;}
+.auth-err{padding:9px 12px;border-radius:10px;background:rgba(239,68,68,.14);color:#f87171;font-size:.86rem;}
+.auth-actions{display:flex;flex-direction:column;gap:10px;margin-top:6px;}
+.auth-foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;}
+.admin-setup-form{display:flex;flex-direction:column;gap:12px;max-width:520px;}
+.admin-invite-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 14px;}
+.admin-invite-form input,.admin-invite-form select,.admin-search{padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.92rem;}
+.admin-invite-form input{flex:1;min-width:200px;}
+.admin-head-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;}
+.admin-subhead{font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:12px 0 6px;}
+.admin-list{display:flex;flex-direction:column;gap:8px;}
+.admin-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg);}
+.admin-user-info{display:flex;flex-direction:column;gap:3px;min-width:0;}
+.admin-name-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.admin-row-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.role-pill,.prov-pill{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:999px;}
+.role-pill.admin{background:rgba(245,158,11,.18);color:#f59e0b;}
+.role-pill.listener{background:rgba(59,130,246,.16);color:#60a5fa;}
+.role-pill.revoked{background:rgba(239,68,68,.18);color:#f87171;}
+.prov-pill{background:var(--surface);border:1px solid var(--border);color:var(--muted);}
+.admin-toggle{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer;}
+.admin-toggle:last-child{border-bottom:none;}
+.admin-toggle input{margin-top:4px;transform:scale(1.15);}

@@ -1,3 +1,4 @@
+import { isAdminSession } from '../auth/roles.js';
 import { icon } from './icons.js';
 import { $, $$, artHtml, menu, popover, closePopover, promptText, confirmBox, modal, toast, downloadBlob, fmtBytes, timeAgo, artStyle } from './components.js';
 import { VirtualList, trackRowHtml, stackRowHtml, stackHeaderHtml, bindRowActions, currentRowH } from './trackList.js';
@@ -528,17 +529,20 @@ export function offlineView(ctx, root) {
         : '<p class="conn" data-testid="dl-folder-status"><span class="dot"></span>Managed by Safari Downloads</p>' +
           '<p class="muted small">On iPhone and iPad, Safari does not let web apps pick subfolders directly. To save every MP3 into a <b>MusicMan</b> folder, open <b>iOS Settings → Apps → Safari → Downloads → Other…</b> and pick or create a <b>MusicMan</b> folder in Files once.</p>'
     ) + '</section>';
+    const adminMode = !ctx.session || isAdminSession(ctx.session);
+    const accountPanel = ctx.session && ctx.session.provider !== 'drive-legacy' ? ('<section class="panel" data-testid="account-panel"><h2 class="sec-h">' + icon('user', 18) + 'Account</h2><p class="conn"><b>' + escapeHtml(ctx.session.displayName || ctx.session.email || 'Signed in') + '</b> <span class="role-pill ' + escapeHtml(ctx.session.role) + '">' + escapeHtml(ctx.session.role) + '</span><br><span class="muted">' + escapeHtml(ctx.session.email || '') + '</span></p><div class="row-btns"><button class="btn ghost sm" data-o="auth-signout" data-testid="settings-signout">Sign out</button></div></section>') : '';
     const html = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Settings</h1></div></header><div class="o-grid">' +
-      '<section class="panel"><h2 class="sec-h">' + icon('cloud', 18) + 'Google Drive</h2><p class="conn" data-testid="conn-status">' + conn + '</p><div class="row-btns">' +
+      accountPanel +
+      (adminMode ? '<section class="panel"><h2 class="sec-h">' + icon('cloud', 18) + 'Google Drive</h2><p class="conn" data-testid="conn-status">' + conn + '</p><div class="row-btns">' +
         (ad.kind !== 'mock' && ad.isConfigured() && !ad.hasValidToken() ? '<button class="btn primary sm" data-o="connect" data-testid="connect">Connect Google Drive</button>' : '') +
         (ad.kind !== 'mock' && ad.hasValidToken() ? '<button class="btn ghost sm" data-o="disconnect">Sign out</button>' : '') +
-        '<button class="btn tonal sm" data-o="setup" data-testid="open-setup">' + icon('settings', 16) + 'Setup</button></div></section>' +
-      proxyPanel +
-      editsPanel(ctx) +
-      thumbsPanel(ctx) +
-      '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · ratings, plays and playlists stay in sync through your Drive folder.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button><button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button></div></section>' +
-      musicManagerPanel() +
-      '<section class="panel span2" data-testid="suno-exporter">' + renderExporterPanel(suno) + '</section>' +
+        '<button class="btn tonal sm" data-o="setup" data-testid="open-setup">' + icon('settings', 16) + 'Setup</button></div></section>' : '') +
+      (adminMode ? proxyPanel : '') +
+      (adminMode ? editsPanel(ctx) : '') +
+      (adminMode ? thumbsPanel(ctx) : '') +
+      '<section class="panel"><h2 class="sec-h">' + icon('sync', 18) + 'Sync</h2><p data-testid="sync-status"><b>' + escapeHtml(syncLabel) + '</b><br><span class="muted">Last synced ' + timeAgo(sync.lastSyncAt) + ' · your ratings, plays and playlists stay in sync across your devices.</span></p><div class="row-btns"><button class="btn primary sm" data-o="sync" data-testid="sync-now">Sync Now</button>' + (adminMode ? '<button class="btn tonal sm" data-o="newfiles" data-testid="sync-new">Sync New Files</button>' : '') + '</div></section>' +
+      (adminMode ? musicManagerPanel() : '') +
+      (adminMode ? '<section class="panel span2" data-testid="suno-exporter">' + renderExporterPanel(suno) + '</section>' : '') +
       '<section class="panel span2"><h2 class="sec-h">' + icon('download', 18) + 'Downloads</h2><p class="muted"><b data-testid="offline-count">' + ctx.store.offline.size + '</b> of ' + ctx.store.tracks.length + ' songs saved on this device (' + fmtBytes(pinnedBytes) + ').</p>' +
         '<div class="progress' + (prog.running ? ' live' : '') + '" data-testid="dl-progress"><i style="width:' + dlPct.toFixed(1) + '%"></i></div><p class="muted small" data-testid="dl-status">' + (prog.running ? 'Downloading ' + (prog.done + prog.failed) + ' of ' + prog.total + dlBytes + '…' : prog.total ? 'Finished: ' + prog.done + ' saved' + (prog.failed ? ', ' + prog.failed + ' failed' : '') : 'Idle') + (prog.error ? ' — ' + escapeHtml(prog.error) : '') + '</p>' +
         '<div class="row-btns"><button class="btn primary sm" data-o="dl-all" data-testid="dl-all">Download All</button><button class="btn tonal sm" data-o="dl-filtered" data-testid="dl-filtered">Download Library View (' + ctx.actions.currentFilteredIds().length + ')</button><button class="btn tonal sm" data-o="dl-top" data-testid="dl-top">Download Top Rated</button>' + (prog.running ? '<button class="btn ghost sm" data-o="dl-cancel" data-testid="dl-cancel">Cancel</button>' : '') + '<button class="btn danger-ghost sm" data-o="dl-clear" data-testid="dl-clear">Remove All Downloads</button></div>' +
@@ -554,7 +558,7 @@ export function offlineView(ctx, root) {
     if (tokenInp && proxyUi.tokenValue) tokenInp.value = proxyUi.tokenValue;
   };
   render();
-  syncPolling();
+  if (!ctx.session || isAdminSession(ctx.session)) syncPolling();
   const refreshSuno = async () => {
     try { applyHeartbeat(await readExporterHeartbeat(ctx.adapter)); }
     catch (err) { applyHeartbeat({ kind: 'error', error: err }); }
@@ -607,6 +611,7 @@ export function offlineView(ctx, root) {
       return;
     }
     const b = e.target.closest('[data-o]'); if (!b) return;
+    if (b.dataset.o === 'auth-signout' && ctx.actions.signOut) { ctx.actions.signOut(); return; }
     const a = b.dataset.o; const A = ctx.actions;
     if (a === 'connect') A.connect();
     else if (a === 'mm-settings') { await A.openMusicManagerSettings(); render(); }

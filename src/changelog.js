@@ -6,6 +6,14 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.33.0',
+    date: '2026-12-27',
+    title: 'Multi-user sign-in, listener accounts, and Admin page',
+    notes: [
+      'Added Google, Apple, and Email sign-in with an Admin page to invite, approve, or revoke listeners while keeping Upmaster and Suno tools admin-only.',
+    ],
+  },
+  {
     version: '2.32.0',
     date: '2026-12-27',
     title: 'Slower, juicier Apple stack spring',

@@ -47,6 +47,8 @@ const P = {
   arrowUp: '<path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   arrowDown: '<path d="M12 5v14M6 13l6 6 6-6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   speed: '<path d="M4.5 17a8 8 0 1 1 15 0M12 13l4-4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>',
+  user: '<circle cx="12" cy="8.2" r="4" stroke="currentColor" stroke-width="2" fill="none"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>',
+  shield: '<path d="M12 3l7.5 3v5.5c0 4.6-3.1 8.4-7.5 9.8-4.4-1.4-7.5-5.2-7.5-9.8V6L12 3Z" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linejoin="round"/><path d="M9 12.2l2.1 2.1L15.5 10" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 export function icon(name, size = 20, cls = '') {
   return '<svg class="i ' + cls + '" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true">' + (P[name] || '') + '</svg>';

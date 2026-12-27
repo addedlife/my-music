@@ -4,6 +4,11 @@ import { store } from './state/store.js';
 import * as C from './state/crdt.js';
 import { MockDriveAdapter } from './drive/mockDriveAdapter.js';
 import { GoogleDriveAdapter } from './drive/googleDriveAdapter.js';
+import { RemoteLibraryAdapter } from './drive/remoteLibraryAdapter.js';
+import { AuthClient } from './auth/authClient.js';
+import { isAdminSession, canViewAdmin, canUseUpmaster, canEditLibrary, dbNameForSession, purgeUserCaches } from './auth/roles.js';
+import { renderAuthGate } from './ui/authView.js';
+import { adminView } from './ui/adminView.js';
 import { SyncManager } from './sync/syncManager.js';
 import { DownloadManager } from './offline/downloadManager.js';
 import { PlayerEngine } from './audio/playerEngine.js';
@@ -34,20 +39,23 @@ import { installNoDrift, resetSideways } from './ui/noDrift.js';
 const params = new URLSearchParams(location.search);
 const DEMO_MODE = params.get('demo');
 const DEMO = DEMO_MODE === '1' || DEMO_MODE === 'real';
-idb.setDbName(DEMO_MODE === 'real' ? 'dmp-real' : DEMO ? 'dmp-demo' : 'dmp');
+const DEMO_ROLE = params.get('role') || '';
+const authClient = new AuthClient({ demo: DEMO, demoRole: DEMO_ROLE });
+idb.setDbName(dbNameForSession({ demoMode: DEMO_MODE || '' }));
 const setupImported = consumeSetupHash();
 const pairImported = DEMO ? '' : consumePairHash();
-const adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
+let adapter = DEMO ? new MockDriveAdapter({ real: DEMO_MODE === 'real' }) : new GoogleDriveAdapter(getConfig());
 const sync = new SyncManager({ adapter, store });
 art.attach({ adapter, getTrack: (id) => store.byId.get(id), getInfo: (id) => store.driveInfo.get(id), concurrency: 3 });
 const thumbs = new DriveThumbnails({ adapter, art, tracks: () => store.tracks, gapMs: DEMO ? 20 : 350 });
 const edits = new EditManager({ adapter, store, onExtraChanged: () => sync.pushExtra() });
 const downloads = new DownloadManager({ adapter, store, concurrency: 6, onBlob: (t, blob) => art.request(t, { high: false, blob }).catch(() => {}) });
 
-const TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Settings', 'gear']];
+const BASE_TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists', 'playlist'], ['metrics', 'Metrics', 'chart'], ['offline', 'Settings', 'gear']];
+const activeTabs = () => canViewAdmin(ctx.session) ? [...BASE_TABS, ['admin', 'Admin', 'shield']] : BASE_TABS;
 
 const ctx = {
-  store, adapter, sync, downloads, edits, thumbs, engine: null, actions: {},
+  store, adapter, sync, downloads, edits, thumbs, auth: authClient, session: null, engine: null, actions: {},
   ui: { tab: 'library', playlistDetail: null, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
   view: null,
   nav(tab, detail = null) { ctx.ui.tab = tab; ctx.ui.playlistDetail = tab === 'playlists' ? detail : null; renderView(); },
@@ -126,8 +134,9 @@ ctx.recomputeStale = recomputeStale;
 const A = ctx.actions;
 A.rate = (id, v) => { const cur = store.stats(id).rating; const nv = cur === v ? 0 : v; store.mutate((s) => C.setRating(s, id, nv)); };
 A.toggleLike = (id) => { const l = !store.stats(id).liked; store.mutate((s) => C.setLiked(s, id, l)); if (l) toast('Added to Liked'); };
-A.openMusicManagerSettings = () => openMusicManagerHookSettings({ sync: () => ctx.buglog && ctx.buglog.sync(), onSaved: () => ctx.view && ctx.view.onSync && ctx.view.onSync() });
+A.openMusicManagerSettings = () => { if (!canUseUpmaster(ctx.session)) return; openMusicManagerHookSettings({ sync: () => ctx.buglog && ctx.buglog.sync(), onSaved: () => ctx.view && ctx.view.onSync && ctx.view.onSync() }); };
 A.upmasterSong = (id) => {
+  if (!canUseUpmaster(ctx.session)) return;
   const track = store.byId.get(id);
   if (!track) return;
   openUpmasterModal({
@@ -282,7 +291,7 @@ A.trackMenu = (anchor, id) => {
   const off = store.offline.has(id);
   const liked = store.stats(id).liked;
   const track = store.byId.get(id);
-  menu(anchor, trackMenuItems({ track, liked, offline: off, playlists: pls }), (v) => {
+  menu(anchor, trackMenuItems({ track, liked, offline: off, playlists: pls, permissions: ctx.session && ctx.session.permissions }), (v) => {
     if (v === 'next') { ctx.engine.playNext(id); toast('Playing next'); }
     else if (v === 'queue') { ctx.engine.addToQueue(id); toast('Added to queue'); }
     else if (v === 'dl') A.toggleDownload(id);
@@ -298,7 +307,8 @@ A.trackMenu = (anchor, id) => {
     else if (v.startsWith('pl:')) { const pid = v.slice(3); const n = store.mutate((s) => C.addToPlaylist(s, pid, [id])); toast(n ? 'Added to “' + store.state.playlists[pid].name + '”' : 'Already in that playlist'); }
   }, { testid: 'track-menu' });
 };
-A.openSetup = () => openSetupModal();
+A.openSetup = () => { if (!isAdminSession(ctx.session)) return; openSetupModal(); };
+A.signOut = async () => { await authClient.signOut(); await purgeUserCaches({ engine: ctx.engine, art, reload: true }); };
 A.connect = async () => {
   try { await adapter.connect(); toast('Connected to Google Drive'); renderBanner(); await sync.fullSync(); edits.process(); }
   catch (e) { toast(e.message || 'Could not connect', { kind: 'err' }); }
@@ -336,7 +346,7 @@ A.disconnectProxy = async () => {
   toast('This device is no longer staying signed in');
 };
 // ---------- song editing ----------
-A.editSong = (id) => openEditSheet(ctx, id);
+A.editSong = (id) => { if (!canEditLibrary(ctx.session)) return; openEditSheet(ctx, id); };
 const editToast = (st) => {
   if (st === 'ok') toast('Saved to Drive');
   else if (st === 'needs-access') toast('Saved on this device. Allow editing so the app can update the file in Drive.', { action: 'Allow', onAction: () => A.allowEditing(), timeout: 8000 });
@@ -354,6 +364,7 @@ A.allowEditing = ({ quiet = false } = {}) => {
 };
 // Delete for real: trash the Drive file and take the song out of the library for good (see sync.deleteTrack).
 A.deleteSong = async (id) => {
+  if (!canEditLibrary(ctx.session)) return;
   const track = store.byId.get(id);
   if (!track) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { toast('You are offline. Connect to delete a song from Drive.', { kind: 'err' }); return; }
@@ -413,6 +424,7 @@ A.syncNow = async () => {
   try { await sync.syncNow(); toast('Synced'); } catch (e) { toast(e.message || 'Sync failed', { kind: 'err' }); }
 };
 A.syncNewFiles = async () => {
+  if (!isAdminSession(ctx.session)) return;
   if (!(await A.ensureDrive())) { A.connect(); return; }
   try { const n = await sync.syncNewFiles(); toast(n ? 'Added ' + n + ' new song' + (n === 1 ? '' : 's') : 'No new files found'); } catch (e) { toast(e.message || 'Failed', { kind: 'err' }); }
 };
@@ -438,8 +450,8 @@ document.addEventListener('dblclick', (e) => { if (!e.target.closest('input,text
 function renderShell() {
   $('#app').innerHTML = '<div class="app">' +
     '<nav class="nav" aria-label="Main"><div class="brand"><span class="logo"><img src="./icon-192.png" alt=""></span><span>MusicMan</span></div>' +
-    TABS.map(([id, l, ic]) => '<button class="tab" data-tab="' + id + '" data-testid="tab-' + id + '">' + icon(ic, 22) + '<span>' + l + '</span>' + (id === 'offline' ? '<i class="tab-dot" data-ver-dot data-testid="update-dot" hidden></i>' : '') + '</button>').join('') +
-    '<div class="nav-foot">' + versionLabelHtml() + '<span class="nav-note" data-testid="mode-note">' + (DEMO ? 'Demo library' : 'Private · Google Drive') + '</span></div></nav>' +
+    activeTabs().map(([id, l, ic]) => '<button class="tab" data-tab="' + id + '" data-testid="tab-' + id + '">' + icon(ic, 22) + '<span>' + l + '</span>' + (id === 'offline' ? '<i class="tab-dot" data-ver-dot data-testid="update-dot" hidden></i>' : '') + '</button>').join('') +
+    '<div class="nav-foot">' + versionLabelHtml() + '<span class="nav-note" data-testid="mode-note">' + (DEMO ? (ctx.session && !isAdminSession(ctx.session) ? 'Listener · Demo' : 'Demo library') : (ctx.session && !isAdminSession(ctx.session) ? 'Listener · Read-only' : 'Private · Google Drive')) + '</span></div></nav>' +
     '<main class="main"><div id="banner"></div><div class="top-actions"><button class="ic glass" data-testid="theme-toggle" aria-label="Toggle light or dark theme">' + icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun', 19) + '</button></div><div id="view" class="view"></div></main>' +
     '<div id="mini" class="mini"></div></div><div id="sheet" class="sheet" hidden></div>';
   $('.nav').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) ctx.nav(b.dataset.tab); });
@@ -457,7 +469,8 @@ function renderView() {
   const root = $('#view');
   const fresh = document.createElement('div'); fresh.className = 'view-in'; fresh.dataset.testid = 'view-' + ctx.ui.tab;
   root.replaceChildren(fresh);
-  const fn = { library: libraryView, playlists: playlistsView, metrics: metricsView, offline: offlineView }[ctx.ui.tab];
+  if (ctx.ui.tab === 'admin' && !canViewAdmin(ctx.session)) ctx.ui.tab = 'library';
+  const fn = { library: libraryView, playlists: playlistsView, metrics: metricsView, offline: offlineView, admin: adminView }[ctx.ui.tab];
   ctx.view = fn(ctx, fresh);
   resetSideways(); // every screen change starts at the left edge
 }
@@ -471,6 +484,28 @@ function renderBanner() {
 
 async function boot() {
   initUpdates();
+  await authClient.init();
+  if (authClient.isEnabled() && (!authClient.session || authClient.session.status !== 'active')) {
+    renderAuthGate({
+      root: $('#app'),
+      authClient,
+      onSignedIn: () => location.reload(),
+      onSignOut: async () => { await authClient.signOut(); await purgeUserCaches({ reload: true }); },
+    });
+    document.documentElement.dataset.ready = '1';
+    return;
+  }
+  ctx.session = authClient.session;
+  if (!DEMO && ctx.session && ctx.session.provider !== 'drive-legacy') {
+    idb.setDbName(dbNameForSession({ demoMode: '', uid: ctx.session.uid }));
+    if (!isAdminSession(ctx.session)) {
+      adapter = new RemoteLibraryAdapter({ authClient });
+      ctx.adapter = adapter;
+      sync.adapter = adapter;
+      downloads.adapter = adapter;
+      art.attach({ adapter, getTrack: (id) => store.byId.get(id), getInfo: (id) => store.driveInfo.get(id), concurrency: 3 });
+    }
+  }
   renderShell();
   const [index, extra, state, deviceId, indexMeta, pinned, deleted] = await Promise.all([idb.metaGet('index'), idb.metaGet('extraTracks'), idb.metaGet('state'), idb.metaGet('deviceId'), idb.metaGet('indexMeta'), idb.pinnedIds(), idb.metaGet('deletedIds')]);
   store.deviceId = deviceId || (crypto.randomUUID ? crypto.randomUUID() : 'dev-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -501,7 +536,7 @@ async function boot() {
   if (!DEMO && adapter.hydrateProxySession) { try { await adapter.hydrateProxySession(); } catch {} }
   if (!DEMO && adapter.isConfigured() && !adapter.hasValidToken() && adapter.consented && adapter.consented()) adapter.authRestoring = true;
   renderBanner();
-  ctx.buglog = mountBuglog({ ctx, adapter, version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '', demo: DEMO });
+  ctx.buglog = isAdminSession(ctx.session) ? mountBuglog({ ctx, adapter, version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '', demo: DEMO }) : null;
   if (ctx.buglog && ctx.buglog.store) {
     ctx.buglog.store.addEventListener('change', () => A.onUpmasterChanged({ sync: false }));
   }

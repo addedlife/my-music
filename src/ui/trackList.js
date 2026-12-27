@@ -1,3 +1,4 @@
+import { canUseUpmaster, canEditLibrary } from '../auth/roles.js';
 import { icon } from './icons.js';
 import { getUpmasterJobs, upmasterVisualState } from '../upmaster/status.js';
 import { artHtml, starsHtml } from './components.js';
@@ -98,10 +99,10 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   }
   return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + (inStackLast ? ' in-stack-last' : '') + animCls + '"' + animStyle + ' data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
-    '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
+    '<div class="row-meta" data-act="play"' + (!ctx.session || canEditLibrary(ctx.session) ? ' title="Double-tap to edit"' : '') + '><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
     '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
-    '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' +
+    (!ctx.session || canUseUpmaster(ctx.session) ? '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' : '') +
     dl +
     '<span class="row-dur">' + escapeHtml(t.durationText || '') + '</span>' +
     '<button class="ic more" data-act="more" aria-label="More actions" data-testid="row-more">' + icon('more', 19) + '</button>' +
@@ -157,7 +158,7 @@ export function bindRowActions(host, ctx, getList, extra = {}) {
     const id = row.dataset.id; const act = btn.dataset.act;
     e.stopPropagation();
     // Double-tap a title to edit it. The first tap still plays (instant), the second opens Song Info.
-    if (act === 'play' && e.target.closest('.row-meta') && ctx.actions.editSong) {
+    if (act === 'play' && e.target.closest('.row-meta') && ctx.actions.editSong && (!ctx.session || canEditLibrary(ctx.session))) {
       if (doubleTap(id)) { if (tapToggled) ctx.engine.toggle(); tapToggled = false; ctx.actions.editSong(id); return; }
       tapToggled = ctx.engine.currentId === id;
     }
