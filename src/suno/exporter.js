@@ -17,7 +17,7 @@ export const CHECKING_COPY = 'Checking Google Drive for Suno Exporter progress�
 const STATES = new Set(['running', 'paused', 'stopping', 'stopped', 'needs_login']);
 const STATE_LABEL = { running: 'Running', paused: 'Paused', stopping: 'Stopping', stopped: 'Stopped', needs_login: 'Needs Login', offline: 'Offline' };
 const STATE_TONE = { running: 'ok', paused: 'warn', stopping: 'warn', stopped: 'idle', needs_login: 'bad', offline: 'idle' };
-const ACTION_PENDING = { pause: 'Sending pause…', resume: 'Sending resume…', start: 'Sending start…', stop: 'Sending stop…', restart: 'Sending restart…', retry_failed: 'Retrying failed…', send_logs: 'Sending logs…' };
+const ACTION_PENDING = { pause: 'Sending pause…', resume: 'Sending resume…', start: 'Sending start…', stop: 'Sending stop…', restart: 'Sending restart…', retry_failed: 'Retrying failed…', scan_new: 'Scanning Suno…', full_rescan: 'Starting rescan…', send_logs: 'Sending logs…' };
 const ACTION_TITLE = {
   pause: 'Pause exporting new songs',
   resume: 'Continue exporting songs',
@@ -25,6 +25,8 @@ const ACTION_TITLE = {
   stop: 'Stop exporting',
   restart: 'Restart the exporter from untouched songs',
   retry_failed: 'Re-queue failed songs into the current run',
+  scan_new: 'Check Suno for newly generated songs',
+  full_rescan: 'Re-scan your entire Suno library',
   send_logs: 'Send the latest exporter log to MusicManager',
 };
 export const SEND_LOGS_PENDING = 'Sending logs…';
@@ -174,26 +176,48 @@ export function displayState(status, now = Date.now()) {
   return isHeartbeatStale(status, now) ? 'offline' : status.state;
 }
 
+export function failedCount(status) {
+  const s = status || {};
+  const c = (s.counts && s.counts.failed) || 0;
+  const r = (s.recentFailed && s.recentFailed.length) || 0;
+  return Math.max(c, r);
+}
+
 export function primaryControl(status) {
-  const state = status && status.state;
+  const s = status || {};
+  const state = s.state;
   if (state === 'running') return { action: 'pause', label: 'Pause', disabled: false };
   if (state === 'paused') return { action: 'resume', label: 'Resume', disabled: false };
-  if (state === 'stopping') return { action: 'start', label: 'Start', disabled: true };
+  if (state === 'stopping') return { action: 'start', label: 'Stopping…', disabled: true };
+  const remaining = s.counts && typeof s.counts.remaining === 'number' ? s.counts.remaining : null;
+  if (remaining === 0) return { action: 'scan_new', label: 'Scan New', disabled: false };
   return { action: 'start', label: 'Start', disabled: false };
 }
 
 export function visibleActions(status) {
   const s = status || {};
   const primary = primaryControl(s);
-  const hasFailed = ((s.counts && s.counts.failed) || 0) > 0 || ((s.recentFailed && s.recentFailed.length) || 0) > 0;
   const out = [];
   if (primary) out.push({ action: primary.action, label: primary.label, kind: 'primary', disabled: primary.disabled });
-  if (s.state === 'running' || s.state === 'paused') out.push({ action: 'stop', label: 'Stop', kind: 'ghost' });
-  if (s.state !== 'stopping') {
-    out.push({ action: 'restart', label: 'Restart', kind: 'tonal', note: 'Starts from untouched songs' });
-    out.push({ action: 'retry_failed', label: 'Retry Failed', kind: 'tonal', disabled: !hasFailed });
+  if (s.state === 'running' || s.state === 'paused') {
+    out.push({ action: 'stop', label: 'Stop', kind: 'tonal' });
+  } else if (primary && primary.action === 'start') {
+    out.push({ action: 'scan_new', label: 'Scan New', kind: 'tonal' });
   }
-  out.push({ action: 'send_logs', label: 'Send Logs', kind: 'tonal' });
+  return out;
+}
+
+export function overflowActions(status) {
+  const s = status || {};
+  const failed = failedCount(s);
+  const stopping = s.state === 'stopping';
+  const out = [];
+  if (!stopping) {
+    out.push({ action: 'restart', label: 'Restart', note: 'Starts from untouched songs' });
+    out.push({ action: 'full_rescan', label: 'Full Library Rescan', note: 'Re-scans all Suno tracks' });
+    out.push({ action: 'retry_failed', label: failed > 0 ? 'Retry Failed (' + failed + ')' : 'Retry Failed', disabled: failed === 0 });
+  }
+  out.push({ action: 'send_logs', label: 'Send Logs', dividerBefore: out.length > 0 });
   return out;
 }
 
@@ -359,6 +383,30 @@ function refreshBtn() {
   return '<button type="button" class="btn tonal sm" data-suno="refresh" data-testid="suno-refresh" title="Check for the latest status">Status Check</button>';
 }
 
+function headerRefreshBtn(updatedAgo) {
+  const label = updatedAgo ? 'Updated ' + updatedAgo : '';
+  return '<div class="sx-head-right">' +
+    (label ? '<span class="muted small sx-updated" data-testid="suno-updated">' + escapeHtml(label) + '</span>' : '') +
+    '<button type="button" class="sx-refresh" data-suno="refresh" data-testid="suno-refresh" title="Status Check" aria-label="Status Check">' + icon('sync', 15) + '</button>' +
+    '</div>';
+}
+
+function menuItem(item, { busy = false, pending = '', sendingLogs = false } = {}) {
+  const isPending = pending === item.action || (item.action === 'send_logs' && sendingLogs);
+  const disabled = !!item.disabled || busy || isPending;
+  const title = item.action === 'retry_failed' && item.disabled && !isPending
+    ? 'No failed songs to retry'
+    : (ACTION_TITLE[item.action] || '');
+  const sep = item.dividerBefore ? '<hr class="sx-menu-sep">' : '';
+  return sep +
+    '<button type="button" class="sx-menu-item" role="menuitem" data-suno="' + item.action + '" data-testid="suno-' + item.action + '"' +
+    (title ? ' title="' + escapeHtml(title) + '"' : '') +
+    (disabled ? ' disabled' : '') + (isPending ? ' aria-busy="true"' : '') + '>' +
+    '<span class="sx-menu-label">' + escapeHtml(isPending ? pendingLabel(item.action) : item.label) + '</span>' +
+    (item.note ? '<span class="sx-menu-note" data-testid="suno-' + item.action + '-note">' + escapeHtml(item.note) + '</span>' : '') +
+    '</button>';
+}
+
 export function renderExporterChecking() {
   return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
     '<p class="muted small" data-testid="suno-checking">' + escapeHtml(CHECKING_COPY) + '</p>';
@@ -398,9 +446,22 @@ export function renderExporterConnected(status, ui = {}) {
   const sendingLogs = ui.pendingAction === 'send_logs' && (busy || ui.awaitingAck);
   const actions = visibleActions(s).map((a) => btn(a.action, a.label, a.kind, {
     disabled: a.disabled || busy,
-    pending: pending === a.action || (a.action === 'send_logs' && sendingLogs),
+    pending: pending === a.action,
     note: a.note || '',
   })).join('');
+  const menuItems = overflowActions(s).map((item) => menuItem(item, { busy, pending, sendingLogs })).join('');
+  const controlsMenu = '<details class="sx-menu" data-testid="suno-controls-menu">' +
+    '<summary class="btn tonal sm sx-menu-btn" data-testid="suno-controls-btn">Controls ' + icon('chevronDown', 14) + '</summary>' +
+    '<div class="sx-menu-sheet" role="menu" aria-label="Exporter controls">' + menuItems + '</div>' +
+    '</details>';
+  const failTotal = failedCount(s);
+  const failedBanner = failTotal > 0
+    ? '<div class="sx-alert" data-testid="suno-failed-banner">' +
+        '<span>' + failTotal + (failTotal === 1 ? ' song failed' : ' songs failed') + '</span>' +
+        btn('retry_failed', 'Retry Failed', 'tonal', { disabled: busy, pending: pending === 'retry_failed' }) +
+      '</div>'
+    : '';
+  const updatedAgo = relativeAgo(s.updatedAt, now);
   const logs = s.logTail.slice(-LOG_TAIL_MAX);
   const failed = s.recentFailed;
   const logOpen = ui.logOpen ? ' open' : '';
@@ -412,7 +473,10 @@ export function renderExporterConnected(status, ui = {}) {
     ? '<p class="muted small" data-testid="suno-feedback">' + escapeHtml(feedbackText) + '</p>'
     : '';
   const offline = stale ? '<p class="muted small" data-testid="suno-offline">' + escapeHtml(offlineCopy(s, now)) + '</p>' : '';
-  return '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
+  return '<div class="sx-head">' +
+      '<h2 class="sec-h">' + icon('download', 18) + 'Suno Exporter</h2>' +
+      headerRefreshBtn(updatedAgo) +
+    '</div>' +
     '<div class="sx-pills" data-testid="suno-pills">' +
       pill(stateLabel(shown), stateTone(shown), 'suno-state') +
       (remain ? pill(remain, 'idle', 'suno-remaining') : '') +
@@ -431,9 +495,9 @@ export function renderExporterConnected(status, ui = {}) {
       '<div><dt>Current song</dt><dd data-testid="suno-current">' + current + '</dd></div>' +
       '<div><dt>Last synced</dt><dd data-testid="suno-last">' + last + '</dd></div>' +
     '</dl>' +
+    failedBanner +
     feedback +
-    '<div class="row-btns sx-actions" data-testid="suno-actions">' + actions + refreshBtn() + '</div>' +
-    '<p class="muted small" data-testid="suno-controls-help">Pause, Resume, Start, Stop, Restart and Retry Failed control the exporter. Retry Failed re-queues failed songs into the current run. Send Logs shares the latest exporter log with MusicManager. Status Check checks for the latest progress.</p>' +
+    '<div class="row-btns sx-actions" data-testid="suno-actions">' + actions + controlsMenu + '</div>' +
     (logs.length ? '<details class="sx-fold" data-testid="suno-log"' + logOpen + '><summary>Recent activity</summary><pre class="sx-log" data-testid="suno-log-body">' + escapeHtml(logs.join('\n')) + '</pre></details>' : '') +
     (failed.length ? '<details class="sx-fold" data-testid="suno-failed"' + failOpen + '><summary>Failed (' + failed.length + ')</summary><ul class="sx-failed" data-testid="suno-failed-list">' +
       failed.map((f) => '<li><b>' + escapeHtml(str(f.title) || str(f.id) || 'Song') + '</b><span class="muted small">' + escapeHtml(str(f.error) || 'Failed') + '</span></li>').join('') +

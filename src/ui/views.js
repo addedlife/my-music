@@ -554,8 +554,13 @@ export function offlineView(ctx, root) {
     }
   };
   root.onclick = async (e) => {
+    if (!e.target.closest('.sx-menu')) {
+      root.querySelectorAll('.sx-menu[open]').forEach((m) => m.removeAttribute('open'));
+    }
     const sunoBtn = e.target.closest('[data-suno]');
     if (sunoBtn) {
+      const openMenu = sunoBtn.closest('.sx-menu');
+      if (openMenu) openMenu.removeAttribute('open');
       const act = sunoBtn.dataset.suno;
       if (act === 'refresh') { suno.message = ''; paintSuno(); refreshSuno(); return; }
       await runSunoAction(act);

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   normalizeStatus, downloadsRemainingLabel, formatEta, formatRate, formatActiveRates, activeRateTitle, progressPercent, relativeAgo,
-  isHeartbeatStale, offlineCopy, displayState, primaryControl, visibleActions, makeCommand,
+  isHeartbeatStale, offlineCopy, displayState, primaryControl, visibleActions, overflowActions, makeCommand,
   renderExporterConnected, renderExporterWaiting, renderExporterDisconnected, renderExporterPanel,
   createExporterPoller, readExporterHeartbeat, writeExporterCommand, CONNECT_COPY, WAITING_COPY, STALE_MS,
   logsStatusCopy, logsStatusFailed, sendLogsConfirmed, commandResultMessage, pendingLabel, LOGS_SENT_COPY, LOGS_ERROR_COPY, SEND_LOGS_PENDING,
@@ -51,14 +51,18 @@ describe('suno exporter formatting and heartbeat', () => {
     expect(progressPercent(sample.counts)).toBe(8.6);
     expect(relativeAgo('2026-12-21T04:12:04Z', Date.parse('2026-12-21T04:12:10Z'))).toBe('just now');
   });
-  it('picks Pause, Resume or Start and builds a Drive command payload', () => {
+  it('picks Pause, Resume, Start, or Scan New and splits overflow controls cleanly', () => {
     expect(primaryControl({ state: 'running' })).toMatchObject({ action: 'pause' });
     expect(primaryControl({ state: 'paused' })).toMatchObject({ action: 'resume' });
-    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop', 'restart', 'retry_failed', 'send_logs']);
-    expect(visibleActions(normalizeStatus(sample)).find((a) => a.action === 'retry_failed')).toMatchObject({ label: 'Retry Failed', disabled: false });
-    expect(visibleActions(normalizeStatus({ ...sample, counts: { ...sample.counts, failed: 0 }, recentFailed: [] })).find((a) => a.action === 'retry_failed')).toMatchObject({ disabled: true });
-    expect(visibleActions(normalizeStatus({ ...sample, state: 'paused', running: false, paused: true })).map((a) => a.action)).toEqual(['resume', 'stop', 'restart', 'retry_failed', 'send_logs']);
-    expect(visibleActions(normalizeStatus({ ...sample, state: 'stopped', running: false, paused: false })).map((a) => a.action)).toEqual(['start', 'restart', 'retry_failed', 'send_logs']);
+    expect(primaryControl({ state: 'stopped', counts: { remaining: 0 } })).toMatchObject({ action: 'scan_new', label: 'Scan New' });
+    expect(primaryControl({ state: 'stopped', counts: { remaining: 5 } })).toMatchObject({ action: 'start', label: 'Start' });
+    expect(visibleActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['pause', 'stop']);
+    expect(visibleActions(normalizeStatus({ ...sample, state: 'paused', running: false, paused: true })).map((a) => a.action)).toEqual(['resume', 'stop']);
+    expect(visibleActions(normalizeStatus({ ...sample, state: 'stopped', running: false, paused: false })).map((a) => a.action)).toEqual(['start', 'scan_new']);
+    expect(visibleActions(normalizeStatus({ ...sample, state: 'stopped', running: false, paused: false, counts: { ...sample.counts, remaining: 0 } })).map((a) => a.action)).toEqual(['scan_new']);
+    expect(overflowActions(normalizeStatus(sample)).map((a) => a.action)).toEqual(['restart', 'full_rescan', 'retry_failed', 'send_logs']);
+    expect(overflowActions(normalizeStatus(sample)).find((a) => a.action === 'retry_failed')).toMatchObject({ label: 'Retry Failed (2)', disabled: false });
+    expect(overflowActions(normalizeStatus({ ...sample, counts: { ...sample.counts, failed: 0 }, recentFailed: [] })).find((a) => a.action === 'retry_failed')).toMatchObject({ disabled: true });
     expect(makeCommand('pause', 1700000000000)).toEqual({
       id: 'cmd-1700000000000', action: 'pause', requestedAt: '2023-11-14T22:13:20.000Z', source: 'musicman-settings',
     });
@@ -102,6 +106,9 @@ describe('suno exporter markup', () => {
     expect(html).toContain('Status Check');
     expect(html).toContain('Starts from untouched songs');
     expect(html).toContain('Retry Failed');
+    expect(html).toContain('suno-failed-banner');
+    expect(html).toContain('suno-controls-menu');
+    expect(html).toContain('Full Library Rescan');
     expect(html).toContain('suno-retry_failed');
     expect(html).not.toContain('heartbeat');
     expect(html).not.toContain('127.0.0.1');
