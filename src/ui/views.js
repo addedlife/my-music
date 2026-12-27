@@ -40,7 +40,7 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
     if (item && item.kind === 'stack') return stackRowHtml(item, ctx);
     if (item && item.kind === 'stack-header') return stackHeaderHtml(item);
     const t = item && item.kind === 'track' ? item.track : item;
-    return trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length, showJustAdded, inStack: !!(item && item.inStack) });
+    return trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length, showJustAdded, inStack: !!(item && item.inStack), inStackLast: !!(item && item.inStackLast) });
   };
   const vl = new VirtualList({ scroller, host, renderRow: renderItem });
   bindRowActions(host, ctx, () => items, { onRemove, onMove });

@@ -3,37 +3,48 @@ import { stackBaseName, stackKey, buildStackedRows } from '../../src/library/sta
 import { stackRowHtml, stackHeaderHtml } from '../../src/ui/trackList.js';
 
 const tracks = [
-  { fileId: '1', title: 'Oh Father (48)', model: 'Suno 6', created: '2026-12-26' },
+  { fileId: '1', title: 'Horeini (remix up mix dry)', model: 'Suno 6.1', created: '2026-12-26' },
   { fileId: '2', title: 'Solo Track', model: 'Suno 6.1', created: '2026-12-25' },
-  { fileId: '3', title: 'Oh Father', model: 'Suno 6', created: '2026-12-20' },
-  { fileId: '4', title: 'Oh Father (2)', model: 'Suno 6', created: '2026-12-21' },
-  { fileId: '5', title: 'הורני השם דרכך (2)', model: 'Suno 6.1', created: '2026-12-22' },
-  { fileId: '6', title: 'הורני השם דרכך (Suno v6.1)', model: 'Suno 6.1', created: '2026-12-23' },
+  { fileId: '3', title: 'Horeini', model: 'Suno 6', created: '2026-12-20' },
+  { fileId: '4', title: 'Horeini - Upmaster v2', model: 'Suno 6.1', created: '2026-12-21' },
+  { fileId: '5', title: 'הורני השם דרכך (Warm Husky Smooth Power Dry)', model: 'Suno 6.1', created: '2026-12-22' },
+  { fileId: '6', title: 'הוֹרֵנִי הַשֵּׁם דַּרְכֶּךָ (Suno v6.1)', model: 'Suno 6.1', created: '2026-12-23' },
+  { fileId: '7', title: "הרניי ה' דרכך — High Sustained Octave", model: 'Suno 6.1', created: '2026-12-24' },
+  { fileId: '8', title: "הרניי ה׳ דרכך", model: 'Suno 6.1', created: '2026-12-24' },
 ];
 
-describe('song stacks by name', () => {
-  it('strips trailing version numbers and Suno model suffixes to find base name', () => {
-    expect(stackBaseName('Oh Father (48)')).toBe('Oh Father');
+describe('song stacks by main title', () => {
+  it('extracts the main title by stripping remix/dry/upmaster parens, dash qualifiers, numbers, and Hebrew nikud', () => {
+    expect(stackBaseName('Horeini (remix up mix dry)')).toBe('Horeini');
+    expect(stackBaseName('Horeini - Upmaster v2')).toBe('Horeini');
+    expect(stackBaseName('Near (Remix) [0m00s-4m43s]')).toBe('Near');
+    expect(stackBaseName('Near 2')).toBe('Near');
     expect(stackBaseName('Oh Father (2) (Suno v6)')).toBe('Oh Father');
     expect(stackBaseName('Look Father [3]')).toBe('Look Father');
-    expect(stackBaseName('הורני השם דרכך (2)')).toBe('הורני השם דרכך');
-    expect(stackKey('  Oh   Father (12) ')).toBe('oh father');
+    expect(stackBaseName("הרניי ה' דרכך — High Sustained Octave")).toBe("הרניי ה' דרכך");
+    expect(stackKey('  Horeini (remix dry) ')).toBe('horeini');
+    expect(stackKey('הוֹרֵנִי הַשֵּׁם דַּרְכֶּךָ')).toBe(stackKey('הורני השם דרכך'));
+    expect(stackKey("הרניי ה׳ דרכך")).toBe(stackKey("הרניי ה' דרכך — High Sustained Octave"));
   });
 
-  it('groups multi-version songs into collapsed stacks while keeping singletons flat', () => {
+  it('groups main-title variants into collapsed stacks while keeping singletons flat', () => {
     const { rows, stackCount } = buildStackedRows(tracks);
-    expect(stackCount).toBe(2);
-    expect(rows.map((r) => r.kind)).toEqual(['stack', 'track', 'stack']);
-    expect(rows[0]).toMatchObject({ label: 'Oh Father', count: 3 });
+    expect(stackCount).toBe(3);
+    expect(rows.map((r) => r.kind)).toEqual(['stack', 'track', 'stack', 'stack']);
+    expect(rows[0]).toMatchObject({ label: 'Horeini', count: 3 });
     expect(rows[1].track.title).toBe('Solo Track');
     expect(rows[2]).toMatchObject({ label: 'הורני השם דרכך', count: 2 });
+    expect(rows[3]).toMatchObject({ label: "הרניי ה' דרכך", count: 2 });
   });
 
-  it('expands a stack into a header row followed by its inStack tracks', () => {
-    const { rows } = buildStackedRows(tracks, new Set(['oh father']));
-    expect(rows.map((r) => r.kind)).toEqual(['stack-header', 'track', 'track', 'track', 'track', 'stack']);
-    expect(rows[0]).toMatchObject({ label: 'Oh Father', count: 3 });
+  it('expands a stack into a header row followed by inStack rows with inStackLast on the final item', () => {
+    const { rows } = buildStackedRows(tracks, new Set(['horeini']));
+    expect(rows.map((r) => r.kind)).toEqual(['stack-header', 'track', 'track', 'track', 'track', 'stack', 'stack']);
+    expect(rows[0]).toMatchObject({ label: 'Horeini', count: 3 });
     expect(rows[1].inStack).toBe(true);
+    expect(rows[1].inStackLast).toBe(false);
+    expect(rows[3].inStack).toBe(true);
+    expect(rows[3].inStackLast).toBe(true);
     expect(rows[4].inStack).toBe(false);
   });
 
@@ -45,10 +56,10 @@ describe('song stacks by name', () => {
     };
     const card = stackRowHtml(rows[0], ctx);
     expect(card).toContain('data-testid="stack-row"');
-    expect(card).toContain('Oh Father');
+    expect(card).toContain('Horeini');
     expect(card).toContain('3 songs');
     expect(card).toContain('<span>7</span>');
-    const head = stackHeaderHtml({ key: 'oh father', label: 'Oh Father', count: 3 });
+    const head = stackHeaderHtml({ key: 'horeini', label: 'Horeini', count: 3 });
     expect(head).toContain('data-testid="stack-header"');
     expect(head).toContain('Show less');
   });

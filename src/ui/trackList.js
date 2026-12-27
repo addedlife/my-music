@@ -61,7 +61,7 @@ export class VirtualList {
   destroy() { this.scroller.removeEventListener('scroll', this.onScroll); this.ro.disconnect(); }
 }
 
-export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false, inStack = false } = {}) {
+export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false, inStack = false, inStackLast = false } = {}) {
   const st = ctx.store.stats(t.fileId);
   const isCur = ctx.engine.currentId === t.fileId;
   const playing = isCur && ctx.engine.isPlaying;
@@ -87,7 +87,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
       '<button class="ic" data-act="down" aria-label="Move down" data-testid="row-down"' + (index >= total - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 19) + '</button>' +
       '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
   }
-  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
+  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + (inStackLast ? ' in-stack-last' : '') + '" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-act="play" title="Double-tap to edit"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
     starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +

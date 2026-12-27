@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.28.0',
+    notes: [
+      'Stack now groups songs by main title across remixes, dry mixes, upmasters, and Hebrew nikud, with cleaner layered cards and unified expanded groups.',
+    ],
+  },
+  {
     version: '2.27.0',
     notes: [
       'Suno Exporter in Settings now uses a clean action bar with Scan New when idle, a header Status Check refresh icon, a failed-songs banner, and a Controls dropdown.',
