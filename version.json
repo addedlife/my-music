@@ -1,1 +1,1 @@
-{"version":"2.30.0","build":"4fb10d1030fb","buildTime":"2026-12-27T06:41:34.494Z","minSafeVersion":"0.0.0","notes":["Aligned the top-right theme and bug buttons below the status bar on one row, and added a smooth fade and divider so filter pills never look chopped off."]}
+{"version":"2.31.0","build":"7096a4e98f3a","buildTime":"2026-12-27T06:44:56.799Z","minSafeVersion":"0.0.0","notes":["Song stacks now match Apple Notifications: separate rounded glass cards fan out from behind the top card while songs below glide smoothly down and back up."]}
