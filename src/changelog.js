@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.33.2',
+    date: '2026-12-27',
+    notes: [
+      'Fixed iPhone and iPad sign-in loop by using popup sign-in with local persistence and opening the library directly without a page reload.',
+    ],
+  },
+  {
     version: '2.33.1',
     date: '2026-12-27',
     notes: [

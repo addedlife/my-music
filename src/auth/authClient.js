@@ -11,6 +11,8 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
   signOut as fbSignOut,
 } from 'firebase/auth';
 
@@ -176,7 +178,14 @@ export class AuthClient {
 
     const app = getApps().length ? getApps()[0] : initializeApp(this.settings.firebase);
     this.fbAuth = getAuth(app);
-    try { await getRedirectResult(this.fbAuth); } catch {}
+    try { await setPersistence(this.fbAuth, browserLocalPersistence); } catch {}
+    try {
+      const redir = await getRedirectResult(this.fbAuth);
+      if (redir && redir.user) this.fbUser = redir.user;
+    } catch {}
+    if (typeof this.fbAuth.authStateReady === "function") {
+      try { await this.fbAuth.authStateReady(); } catch {}
+    }
 
     return new Promise((resolve) => {
       let resolved = false;
@@ -251,13 +260,36 @@ export class AuthClient {
 
   async bootstrap({ displayName = '' } = {}) {
     if (this.demo) return this.session;
-    const data = await this.apiFetch('/session/bootstrap', { method: 'POST', body: displayName ? { displayName } : {} });
-    this.session = {
-      ...data.user,
-      permissions: data.permissions || { isAdmin: false, allowMp3Download: false, allowShare: false },
-      providers: data.providers || { google: true, email: true, apple: false },
-    };
-    return this.session;
+    if (this._bootstrapPromise) return this._bootstrapPromise;
+    this._bootstrapPromise = (async () => {
+      try {
+        const data = await this.apiFetch('/session/bootstrap', { method: 'POST', body: displayName ? { displayName } : {} });
+        this.session = {
+          ...data.user,
+          permissions: data.permissions || { isAdmin: false, allowMp3Download: false, allowShare: false },
+          providers: data.providers || { google: true, email: true, apple: false },
+        };
+        return this.session;
+      } finally {
+        this._bootstrapPromise = null;
+      }
+    })();
+    return this._bootstrapPromise;
+  }
+
+  async _signInWithProvider(provider) {
+    try {
+      const cred = await signInWithPopup(this.fbAuth, provider);
+      if (cred && cred.user) this.fbUser = cred.user;
+      return this.bootstrap({ displayName: (cred && cred.user && cred.user.displayName) || '' });
+    } catch (e) {
+      const code = (e && e.code) || '';
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        await signInWithRedirect(this.fbAuth, provider);
+        return null;
+      }
+      throw new Error(friendlyAuthError(e));
+    }
   }
 
   async signInWithGoogle() {
@@ -268,11 +300,7 @@ export class AuthClient {
     if (!this.fbAuth) throw new Error('Multi-user sign-in is not configured yet.');
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    try {
-      if (isIosStandalonePwa()) { await signInWithRedirect(this.fbAuth, provider); return null; }
-      await signInWithPopup(this.fbAuth, provider);
-      return this.bootstrap();
-    } catch (e) { throw new Error(friendlyAuthError(e)); }
+    return this._signInWithProvider(provider);
   }
 
   async signInWithApple() {
@@ -284,11 +312,7 @@ export class AuthClient {
     const provider = new OAuthProvider('apple.com');
     provider.addScope('email');
     provider.addScope('name');
-    try {
-      if (isIosStandalonePwa()) { await signInWithRedirect(this.fbAuth, provider); return null; }
-      const cred = await signInWithPopup(this.fbAuth, provider);
-      return this.bootstrap({ displayName: (cred && cred.user && cred.user.displayName) || '' });
-    } catch (e) { throw new Error(friendlyAuthError(e)); }
+    return this._signInWithProvider(provider);
   }
 
   async signInWithEmail(email, password) {
@@ -298,8 +322,9 @@ export class AuthClient {
     }
     if (!this.fbAuth) throw new Error('Multi-user sign-in is not configured yet.');
     try {
-      await signInWithEmailAndPassword(this.fbAuth, email.trim(), password);
-      return this.bootstrap();
+      const cred = await signInWithEmailAndPassword(this.fbAuth, email.trim(), password);
+      if (cred && cred.user) this.fbUser = cred.user;
+      return this.bootstrap({ displayName: (cred && cred.user && cred.user.displayName) || '' });
     } catch (e) { throw new Error(friendlyAuthError(e)); }
   }
 
@@ -311,6 +336,7 @@ export class AuthClient {
     if (!this.fbAuth) throw new Error('Multi-user sign-in is not configured yet.');
     try {
       const cred = await createUserWithEmailAndPassword(this.fbAuth, email.trim(), password);
+      if (cred && cred.user) this.fbUser = cred.user;
       await sendEmailVerification(cred.user);
       return this.bootstrap({ displayName });
     } catch (e) { throw new Error(friendlyAuthError(e)); }

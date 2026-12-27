@@ -482,6 +482,7 @@ function renderBanner() {
   if (need) { b.querySelector('[data-testid="reconnect"]').onclick = () => A.connect(); b.querySelector('[data-x]').onclick = () => { b.innerHTML = ''; }; }
 }
 
+let appMounted = false;
 async function boot() {
   initUpdates();
   await authClient.init();
@@ -489,12 +490,18 @@ async function boot() {
     renderAuthGate({
       root: $('#app'),
       authClient,
-      onSignedIn: () => location.reload(),
+      onSignedIn: () => mountSignedInApp(),
       onSignOut: async () => { await authClient.signOut(); await purgeUserCaches({ reload: true }); },
     });
     document.documentElement.dataset.ready = '1';
     return;
   }
+  return mountSignedInApp();
+}
+
+async function mountSignedInApp() {
+  if (appMounted) return;
+  appMounted = true;
   ctx.session = authClient.session;
   if (!DEMO && ctx.session && ctx.session.provider !== 'drive-legacy') {
     idb.setDbName(dbNameForSession({ demoMode: '', uid: ctx.session.uid }));
