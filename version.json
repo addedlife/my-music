@@ -1,1 +1,1 @@
-{"version":"2.33.2","build":"2b5c611eee12","buildTime":"2026-12-27T23:42:22.314Z","minSafeVersion":"0.0.0","notes":["Fixed iPhone and iPad sign-in loop by using popup sign-in with local persistence and opening the library directly without a page reload."]}
+{"version":"2.34.0","build":"163faa306e73","buildTime":"2026-12-27T23:53:03.819Z","minSafeVersion":"0.0.0","notes":["Added a Show MusicMan’s Ratings pill for listener accounts with a Yes/No popup, synced blue stars and blue heart, and blue plus yellow star rating filters."]}
