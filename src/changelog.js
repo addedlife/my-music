@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.30.0',
+    notes: [
+      'Aligned the top-right theme and bug buttons below the status bar on one row, and added a smooth fade and divider so filter pills never look chopped off.',
+    ],
+  },
+  {
     version: '2.29.0',
     notes: [
       'Stack cover art now aligns pixel-for-pixel with regular songs, and expanding or collapsing a stack plays a smooth Apple-style swoop animation.',

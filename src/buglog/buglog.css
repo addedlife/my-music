@@ -1,15 +1,15 @@
 /* Bug log: floating corner button + entry sheet. Uses the app's theme variables. */
 #buglog-root{--bl-bottom:14px;--bl-left:0px}
-.bl-fab{position:fixed;z-index:30;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--txt);background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.22);opacity:.62;transition:opacity .18s,transform .18s var(--ease);touch-action:none;cursor:pointer}
+.bl-fab{position:fixed;z-index:30;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--txt);background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.22);opacity:.62;transition:opacity .18s,transform .18s var(--ease);touch-action:none;cursor:pointer}
 .bl-fab:hover,.bl-fab:focus-visible,.bl-fab.dragging{opacity:1}
 .bl-fab.hidden{opacity:0;pointer-events:none}
 .bl-fab.dragging{transition:none}
 .bl-fab-ic{display:grid;place-items:center;color:inherit}
-.bl-fab[data-corner=tr]{top:calc(env(safe-area-inset-top) + 18px);right:calc(env(safe-area-inset-right) + 74px)}
+.bl-fab[data-corner=tr]{top:calc(18px + env(safe-area-inset-top,0px));right:calc(70px + env(safe-area-inset-right,0px))}
 .bl-fab[data-corner=tl]{top:calc(env(safe-area-inset-top) + 18px);left:calc(env(safe-area-inset-left) + var(--bl-left) + 14px)}
 .bl-fab[data-corner=br]{bottom:var(--bl-bottom);right:calc(env(safe-area-inset-right) + 14px)}
 .bl-fab[data-corner=bl]{bottom:var(--bl-bottom);left:calc(env(safe-area-inset-left) + var(--bl-left) + 14px)}
-@media (max-width:899px){.bl-fab[data-corner=tr]{top:calc(env(safe-area-inset-top) + 14px);right:calc(env(safe-area-inset-right) + 66px)}.bl-fab[data-corner=tl]{top:calc(env(safe-area-inset-top) + 14px)}}
+@media (max-width:899px){.bl-fab[data-corner=tr]{top:calc(16px + env(safe-area-inset-top,0px));right:calc(60px + env(safe-area-inset-right,0px))}.bl-fab[data-corner=tl]{top:calc(16px + env(safe-area-inset-top,0px))}}
 .bl-badge{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#e5484d;color:#fff;font:700 10.5px/17px var(--font);text-align:center;pointer-events:none}
 .bl-badge[hidden]{display:none}
 
