@@ -36,11 +36,23 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
   const host = $('.tracks', root);
   let items = [];
   let displayRows = [];
+  let stackAnim = null;
+  const isAnim = (key, kind) => !!(stackAnim && stackAnim.key === key && stackAnim.kind === kind && (Date.now() - stackAnim.at) < 420);
   const renderItem = (item, i) => {
-    if (item && item.kind === 'stack') return stackRowHtml(item, ctx);
-    if (item && item.kind === 'stack-header') return stackHeaderHtml(item);
+    if (item && item.kind === 'stack') return stackRowHtml(item, ctx, { swoop: isAnim(item.key, 'collapse') });
+    if (item && item.kind === 'stack-header') return stackHeaderHtml(item, { swoop: isAnim(item.key, 'expand') });
     const t = item && item.kind === 'track' ? item.track : item;
-    return trackRowHtml(t, ctx, { removable, editing: isEditing(), index: i, total: items.length, showJustAdded, inStack: !!(item && item.inStack), inStackLast: !!(item && item.inStackLast) });
+    return trackRowHtml(t, ctx, {
+      removable,
+      editing: isEditing(),
+      index: i,
+      total: items.length,
+      showJustAdded,
+      inStack: !!(item && item.inStack),
+      inStackLast: !!(item && item.inStackLast),
+      stackIndex: (item && item.stackIndex) || 0,
+      swoop: !!(item && item.inStack && isAnim(item.stackKey, 'expand')),
+    });
   };
   const vl = new VirtualList({ scroller, host, renderRow: renderItem });
   bindRowActions(host, ctx, () => items, { onRemove, onMove });
@@ -78,7 +90,10 @@ function listView(ctx, root, { title, subtitle = '', back = false, headerExtra =
     const tog = e.target.closest('[data-stack-toggle]');
     if (tog && onToggleStack) {
       e.stopPropagation();
-      onToggleStack(tog.dataset.stackToggle);
+      const key = tog.dataset.stackToggle;
+      const wasOpen = !!(getExpandedStacks && getExpandedStacks().has(key));
+      stackAnim = { key, kind: wasOpen ? 'collapse' : 'expand', at: Date.now() };
+      onToggleStack(key);
       update();
     }
   });

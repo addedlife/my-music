@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.29.0',
+    notes: [
+      'Stack cover art now aligns pixel-for-pixel with regular songs, and expanding or collapsing a stack plays a smooth Apple-style swoop animation.',
+    ],
+  },
+  {
     version: '2.28.0',
     notes: [
       'Stack now groups songs by main title across remixes, dry mixes, upmasters, and Hebrew nikud, with cleaner layered cards and unified expanded groups.',

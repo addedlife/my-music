@@ -71,6 +71,7 @@ export function buildStackedRows(tracks, expandedKeys = new Set()) {
           track: t,
           inStack: true,
           inStackLast: idx === g.tracks.length - 1,
+          stackIndex: idx,
           stackKey: g.key,
           title: t.title,
           created: t.created,
