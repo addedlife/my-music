@@ -1,1 +1,1 @@
-{"version":"2.24.0","build":"8a76ae522253","buildTime":"2026-12-25T19:51:41.377Z","minSafeVersion":"0.0.0","notes":["Settings has Download Folder to pick a Downloads location, auto-save MP3s into a MusicMan subfolder, and browse saved files."]}
+{"version":"2.25.0","build":"4a4ddbc919e4","buildTime":"2026-12-27T00:59:33.474Z","minSafeVersion":"0.0.0","notes":["Suno Exporter in Settings now labels Refresh as Status Check, notes under Restart that it starts from untouched songs, and adds Retry Failed to re-queue failed songs."]}
