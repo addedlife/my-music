@@ -91,7 +91,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   let animStyle = '';
   if (swoop) {
     animCls = stackIndex === 0 ? ' apple-anchor' : ' apple-fan';
-    if (stackIndex > 0) animStyle = ' style="--fan-y:' + (Math.min(stackIndex, 6) * 56) + 'px;--fan-d:' + (Math.min(stackIndex - 1, 5) * 18) + 'ms"';
+    if (stackIndex > 0) animStyle = ' style="--fan-y:' + (Math.min(stackIndex, 6) * 56) + 'px;--fan-d:' + (Math.min(stackIndex - 1, 5) * 30) + 'ms"';
   } else if (shiftY) {
     animCls = ' apple-shift';
     animStyle = ' style="--shift-y:' + shiftY + 'px"';

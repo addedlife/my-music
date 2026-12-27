@@ -122,15 +122,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .stack-head-cnt{flex:none;font-size:12px;color:var(--mut);font-weight:600}
 .row.in-stack{height:calc(var(--row) - 8px);margin:4px 0;padding:0 6px 0 7px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,.14)}
 .row.in-stack-last{margin-bottom:4px}
-.apple-head-in{animation:appleHeadIn .32s cubic-bezier(.19,1,.22,1) both}
-.apple-anchor{animation:appleAnchor .34s cubic-bezier(.19,1,.22,1) both}
-.apple-fan{animation:appleFan .38s cubic-bezier(.19,1,.22,1) var(--fan-d,0ms) both;transform-origin:center top}
-.apple-gather{animation:appleGather .34s cubic-bezier(.19,1,.22,1) both;transform-origin:center top}
-.apple-shift{animation:appleShift .36s cubic-bezier(.19,1,.22,1) both}
-@keyframes appleHeadIn{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:translateY(0)}}
-@keyframes appleAnchor{0%{transform:translateY(-4px)}100%{transform:translateY(0)}}
-@keyframes appleFan{0%{opacity:0;transform:translateY(calc(-1 * var(--fan-y,56px))) scaleX(.92)}25%{opacity:1}100%{opacity:1;transform:translateY(0) scaleX(1)}}
-@keyframes appleGather{0%{transform:translateY(10px) scale(1.018)}100%{transform:translateY(0) scale(1)}}
+.apple-head-in{animation:appleHeadIn .48s cubic-bezier(.22,1.12,.36,1) both}
+.apple-anchor{animation:appleAnchor .54s cubic-bezier(.22,1.14,.36,1) both}
+.apple-fan{animation:appleFan .62s cubic-bezier(.22,1.14,.36,1) var(--fan-d,0ms) both;transform-origin:center top}
+.apple-gather{animation:appleGather .56s cubic-bezier(.22,1.12,.36,1) both;transform-origin:center top}
+.apple-shift{animation:appleShift .58s cubic-bezier(.22,1.06,.36,1) both}
+@keyframes appleHeadIn{0%{opacity:0;transform:translateY(12px) scale(.97)}100%{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes appleAnchor{0%{transform:translateY(-6px) scale(.988)}100%{transform:translateY(0) scale(1)}}
+@keyframes appleFan{0%{opacity:0;transform:translateY(calc(-1 * var(--fan-y,56px))) scale(.90)}22%{opacity:1}100%{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes appleGather{0%{transform:translateY(14px) scale(1.028)}100%{transform:translateY(0) scale(1)}}
 @keyframes appleShift{0%{transform:translateY(var(--shift-y,0px))}100%{transform:translateY(0)}}
 @media (prefers-reduced-motion:reduce){.apple-head-in,.apple-anchor,.apple-fan,.apple-gather,.apple-shift{animation:none}}
 .row-up{flex:none;color:var(--mut2);font-size:11px;font-weight:500;letter-spacing:.01em;white-space:nowrap}

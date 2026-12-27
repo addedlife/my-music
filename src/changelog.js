@@ -6,6 +6,14 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.32.0',
+    date: '2026-12-27',
+    title: 'Slower, juicier Apple stack spring',
+    notes: [
+      'Tuned stack expand, collapse, and vertical row glide to a slower (~560–620 ms), bouncier iOS spring curve with wider card-by-card cascade stagger.'
+    ]
+  },
+  {
     version: '2.31.0',
     notes: [
       'Song stacks now match Apple Notifications: separate rounded glass cards fan out from behind the top card while songs below glide smoothly down and back up.',
