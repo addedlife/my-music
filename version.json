@@ -1,1 +1,1 @@
-{"version":"2.32.0","build":"46855a570397","buildTime":"2026-12-27T19:46:07.994Z","minSafeVersion":"0.0.0","notes":["Tuned stack expand, collapse, and vertical row glide to a slower (~560–620 ms), bouncier iOS spring curve with wider card-by-card cascade stagger."]}
+{"version":"2.33.0","build":"015c7eafb4a1","buildTime":"2026-12-27T23:20:00.359Z","minSafeVersion":"0.0.0","notes":["Added Google, Apple, and Email sign-in with an Admin page to invite, approve, or revoke listeners while keeping Upmaster and Suno tools admin-only."]}
