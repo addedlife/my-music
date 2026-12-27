@@ -1,1 +1,1 @@
-{"version":"2.33.1","build":"08f4a680f70b","buildTime":"2026-12-27T23:32:07.192Z","minSafeVersion":"0.0.0","notes":["Connected live multi-user sign-in out of the box so Google and Email/Password accounts work immediately on every device."]}
+{"version":"2.33.2","build":"2b5c611eee12","buildTime":"2026-12-27T23:42:22.314Z","minSafeVersion":"0.0.0","notes":["Fixed iPhone and iPad sign-in loop by using popup sign-in with local persistence and opening the library directly without a page reload."]}
