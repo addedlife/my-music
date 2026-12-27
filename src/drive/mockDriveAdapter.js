@@ -34,7 +34,7 @@ export function mockTracks() {
       created: d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()),
       durationSec, durationText: formatDuration(durationSec),
       model: MODELS[i % MODELS.length], style: STYLES[i % STYLES.length],
-      lyrics: lyricsFor(i, title), instrumental: false,
+      lyrics: lyricsFor(i, title), instrumental: false, mmRating: i % 3 === 0 ? 5 : (i % 3 === 1 ? 3 : 0), mmLiked: i % 2 === 0,
       archive: ARCHIVES[i % ARCHIVES.length], filename: 'demo_' + (i + 1) + '.mp3', size: 3000000 + i * 91000,
     };
   });

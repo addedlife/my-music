@@ -723,3 +723,36 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
 .admin-toggle{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer;}
 .admin-toggle:last-child{border-bottom:none;}
 .admin-toggle input{margin-top:4px;transform:scale(1.15);}
+
+/* MusicMan synced owner ratings (blue stars & blue heart for listener accounts) */
+.mm-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  color: #3b82f6;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.mm-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: #3b82f6;
+}
+.mm-heart {
+  display: inline-flex;
+  align-items: center;
+  color: #3b82f6;
+}
+.pill.pill-mm.on {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #fff;
+}
+.fp-mm-lbl {
+  color: #60a5fa;
+}

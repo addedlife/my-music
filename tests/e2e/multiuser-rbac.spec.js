@@ -50,6 +50,36 @@ test.describe('Multi-user auth gates, RBAC, and Admin page', () => {
     await expect(page.getByTestId('sync-new')).toHaveCount(0);
   });
 
+  test('Listener can toggle Show MusicMan’s Ratings via Yes/No popup, see blue stars & heart, and filter by blue or yellow stars', async ({ page }) => {
+    await page.goto('/?demo=1&role=listener');
+    await page.waitForSelector('[data-testid="view-library"]');
+    // Pill visible for listener
+    const pill = page.locator('[data-testid="pill-mm-ratings"]');
+    await expect(pill).toBeVisible();
+    await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
+
+    // Click pill -> Yes/No popup
+    await pill.click();
+    await expect(page.getByText('Show MusicMan’s ratings with blue stars and heart?')).toBeVisible();
+    await page.getByRole('button', { name: 'Yes' }).click();
+
+    // Blue stars/heart badges now visible on rows
+    await expect(page.locator('[data-testid="mm-row-ratings"]').first()).toBeVisible();
+    await expect(page.locator('[data-testid="pill-mm-rated"]')).toBeVisible();
+    await expect(page.locator('[data-testid="pill-mm-liked"]')).toBeVisible();
+
+    // Filters popover shows both yellow and blue star rating filters
+    await page.locator('[data-testid="filters-btn"]').click();
+    await expect(page.locator('[data-testid="filter-rating"]')).toBeVisible();
+    await expect(page.locator('[data-testid="filter-mm-rating"]')).toBeVisible();
+    await expect(page.locator('[data-testid="filter-mm-liked"]')).toBeVisible();
+
+    // Filter by MusicMan 5 blue stars
+    await page.locator('[data-testid="filter-mm-rating"]').selectOption('5');
+    await page.locator('[data-testid="filters-done"]').click();
+    await expect(page.locator('[data-testid="track-row"]').first()).toBeVisible();
+  });
+
   test('Admin sees Admin tab, can approve pending user and invite new listener, and retains Upmaster + Suno Exporter', async ({ page }) => {
     await page.goto('/?demo=1&role=admin');
     await page.waitForSelector('[data-testid="track-row"]');

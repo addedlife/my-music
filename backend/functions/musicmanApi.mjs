@@ -19,6 +19,7 @@ export const LISTENER_TRACK_FIELDS = [
   'fileId', 'title', 'artist', 'album', 'filename', 'durationSec', 'durationText',
   'size', 'mimeType', 'model', 'archive', 'style', 'styles', 'lyrics', 'tags',
   'instrumental', 'artId', 'createdAt', 'uploadedAt', 'addedAt', 'modifiedTime',
+  'mmRating', 'mmLiked',
 ];
 
 export const ALLOWED_STATE_KEYS = new Set(['schema', 'tracks', 'playlists', 'recentHistory', 'updatedAt']);

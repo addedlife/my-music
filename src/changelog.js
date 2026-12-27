@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.34.0',
+    date: '2026-12-27',
+    notes: [
+      'Added a Show MusicMan’s Ratings pill for listener accounts with a Yes/No popup, synced blue stars and blue heart, and blue plus yellow star rating filters.',
+    ],
+  },
+  {
     version: '2.33.2',
     date: '2026-12-27',
     notes: [

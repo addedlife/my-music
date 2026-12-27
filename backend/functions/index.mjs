@@ -13,6 +13,7 @@ const AUDIO_HMAC_SECRET = defineSecret('MUSICMAN_AUDIO_HMAC_SECRET');
 
 const INDEX_FILE_ID = process.env.MUSICMAN_INDEX_FILE_ID || '1X0p6hAlUEf_viBEfwu-661RPLrUzeCnF';
 const EXTRA_FILE_ID = process.env.MUSICMAN_EXTRA_FILE_ID || '1F-yGAYHCF3qmUW1cXpVIJa60CeJuUOPp';
+const PLAYER_STATE_FILE_ID = process.env.MUSICMAN_PLAYER_STATE_FILE_ID || '10UblW0WRPZDx68PLs9ZQJHWpHb-BTyko';
 
 let cachedToken = { access_token: '', expiresAt: 0 };
 
@@ -64,13 +65,23 @@ async function driveGetJson(fileId) {
 const driveAdapter = {
   mintOwnerAccessToken,
   async loadLibraryManifest() {
-    const [idx, extra] = await Promise.all([
+    const [idx, extra, ownerState] = await Promise.all([
       driveGetJson(INDEX_FILE_ID),
       driveGetJson(EXTRA_FILE_ID).catch(() => ({ tracks: [], deleted: [] })),
+      driveGetJson(PLAYER_STATE_FILE_ID).catch(() => null),
     ]);
+    const ownerTracks = (ownerState && ownerState.tracks && typeof ownerState.tracks === 'object') ? ownerState.tracks : {};
     const map = new Map();
     for (const tr of (idx && idx.tracks) || []) if (tr && tr.fileId) map.set(tr.fileId, tr);
     for (const tr of (extra && extra.tracks) || []) if (tr && tr.fileId) map.set(tr.fileId, { ...(map.get(tr.fileId) || {}), ...tr });
+    for (const [fid, tr] of map.entries()) {
+      const ost = ownerTracks[fid];
+      const mmRating = ost && Number.isFinite(Number(ost.rating)) ? Math.max(0, Math.min(5, Math.round(Number(ost.rating)))) : 0;
+      const mmLiked = !!(ost && ost.liked);
+      if (mmRating > 0 || mmLiked) {
+        map.set(fid, { ...tr, mmRating, mmLiked });
+      }
+    }
     return {
       tracks: Array.from(map.values()),
       deleted: (extra && extra.deleted) || [],

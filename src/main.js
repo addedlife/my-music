@@ -56,7 +56,7 @@ const activeTabs = () => canViewAdmin(ctx.session) ? [...BASE_TABS, ['admin', 'A
 
 const ctx = {
   store, adapter, sync, downloads, edits, thumbs, auth: authClient, session: null, engine: null, actions: {},
-  ui: { tab: 'library', playlistDetail: null, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
+  ui: { tab: 'library', playlistDetail: null, showOwnerRatings: false, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
   view: null,
   nav(tab, detail = null) { ctx.ui.tab = tab; ctx.ui.playlistDetail = tab === 'playlists' ? detail : null; renderView(); },
   rerender() { renderView(); },
@@ -503,6 +503,10 @@ async function mountSignedInApp() {
   if (appMounted) return;
   appMounted = true;
   ctx.session = authClient.session;
+  try {
+    const mmKey = 'dmp:showOwnerRatings:' + ((ctx.session && ctx.session.uid) || 'anon');
+    ctx.ui.showOwnerRatings = !!(ctx.session && !isAdminSession(ctx.session) && localStorage.getItem(mmKey) === '1');
+  } catch {}
   if (!DEMO && ctx.session && ctx.session.provider !== 'drive-legacy') {
     idb.setDbName(dbNameForSession({ demoMode: '', uid: ctx.session.uid }));
     if (!isAdminSession(ctx.session)) {

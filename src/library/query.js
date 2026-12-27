@@ -46,7 +46,7 @@ function compareRecentlyUploaded(a, b, driveInfo, extraOrder, byTitle) {
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 export function defaultFilters() {
-  return { model: '', models: [], archive: '', source: '', minRating: 0, unrated: false, unplayed: false, liked: false, offline: false, instrumental: false };
+  return { model: '', models: [], archive: '', source: '', minRating: 0, mmMinRating: 0, mmLiked: false, unrated: false, unplayed: false, liked: false, offline: false, instrumental: false };
 }
 
 export function selectedModels(f) {
@@ -63,7 +63,7 @@ export function toggleModel(models, model) {
 }
 
 export function activeFilterCount(f) {
-  return (selectedModels(f).length ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0) + (f.minRating ? 1 : 0) + (f.unrated ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
+  return (selectedModels(f).length ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0) + (f.minRating ? 1 : 0) + (f.mmMinRating ? 1 : 0) + (f.mmLiked ? 1 : 0) + (f.unrated ? 1 : 0) + (f.unplayed ? 1 : 0) + (f.liked ? 1 : 0) + (f.offline ? 1 : 0) + (f.instrumental ? 1 : 0);
 }
 
 export function filterTracks(tracks, { query = '', filters = defaultFilters(), stateTracks = {}, offlineIds = new Set(), searchIndex = new Map() } = {}) {
@@ -77,6 +77,8 @@ export function filterTracks(tracks, { query = '', filters = defaultFilters(), s
     if (f.source && trackSourceKind(t) !== f.source) return false;
     if (f.instrumental && !t.instrumental) return false;
     if (f.offline && !offlineIds.has(t.fileId)) return false;
+    if (f.mmMinRating && (Number(t.mmRating) || 0) < f.mmMinRating) return false;
+    if (f.mmLiked && !t.mmLiked) return false;
     if (f.minRating || f.unrated || f.unplayed || f.liked) {
       const s = getTrackStats(stateTracks[t.fileId]);
       if (f.minRating && s.rating < f.minRating) return false;
