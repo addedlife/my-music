@@ -1,1 +1,1 @@
-{"version":"2.31.0","build":"7096a4e98f3a","buildTime":"2026-12-27T06:44:56.799Z","minSafeVersion":"0.0.0","notes":["Song stacks now match Apple Notifications: separate rounded glass cards fan out from behind the top card while songs below glide smoothly down and back up."]}
+{"version":"2.32.0","build":"46855a570397","buildTime":"2026-12-27T19:46:07.994Z","minSafeVersion":"0.0.0","notes":["Tuned stack expand, collapse, and vertical row glide to a slower (~560–620 ms), bouncier iOS spring curve with wider card-by-card cascade stagger."]}
