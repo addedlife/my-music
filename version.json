@@ -1,1 +1,1 @@
-{"version":"2.34.2","build":"f257ca43d247","buildTime":"2026-12-28T00:08:31.287Z","minSafeVersion":"0.0.0","notes":["Moved the Show MusicMan’s Ratings pill to the front of the Library bar so listener accounts see it immediately on phones without swiping."]}
+{"version":"2.34.3","build":"350c773bc073","buildTime":"2026-12-28T00:09:58.149Z","minSafeVersion":"0.0.0","notes":["Listener accounts now start with Show MusicMan’s Ratings turned on and the Library sorted by MusicMan’s star ratings by default."]}
