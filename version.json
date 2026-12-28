@@ -1,1 +1,1 @@
-{"version":"2.37.0","build":"02a9c8897da8","buildTime":"2026-12-28T00:46:36.614Z","minSafeVersion":"0.0.0","notes":["Fixed Hebrew song titles clipping on the left in Safari.","Added an inline message icon on every song to message MusicMan and save personal notes, with filled icons and unread dots for admins."]}
+{"version":"2.37.1","build":"17ea9a188e77","buildTime":"2026-12-28T00:49:40.171Z","minSafeVersion":"0.0.0","notes":["Library header now shows the signed-in user with a shield icon for admins only, and Settings no longer shows a Listener role pill."]}
