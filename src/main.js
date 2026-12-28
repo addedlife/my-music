@@ -169,7 +169,7 @@ A.openMessage = async (id) => {
     for (const m of listenerMsgs) m.readByAdmin = true;
     ctx.refreshRows();
     if (authClient && authClient.session) {
-      authClient.apiFetch('/messages/read', { method: 'POST', body: JSON.stringify({ trackId: id }) }).catch(() => {});
+      authClient.apiFetch('/messages/read', { method: 'POST', body: { trackId: id } }).catch(() => {});
     }
   }
 
@@ -226,7 +226,7 @@ A.openMessage = async (id) => {
     if (authClient && authClient.session && authClient.session.status === 'active') {
       const res = await authClient.apiFetch('/messages', {
         method: 'POST',
-        body: JSON.stringify({ trackId: id, trackTitle: t.title || '', text: textToSave }),
+        body: { trackId: id, trackTitle: t.title || '', text: textToSave },
       });
       if (!res || !res.ok) throw new Error((res && res.error) || 'Could not save message');
       savedMsg = res.message || null;
