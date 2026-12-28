@@ -40,14 +40,23 @@ export class RemoteLibraryAdapter extends EventTarget {
     return resp.blob();
   }
 
-  async fetchAudioRange(fileId, start, end, signal) {
-    const signed = await this.auth.apiFetch('/library/audio/' + encodeURIComponent(fileId) + '/sign', { method: 'POST' });
-    const resp = await fetch(signed.url, {
+  async fetchRange(fileId, start, end, signal) {
+    const token = await this.auth.getIdToken(false);
+    const url = this.auth.settings.apiBase + '/library/audio/' + encodeURIComponent(fileId);
+    const resp = await fetch(url, {
       signal,
-      headers: { Range: 'bytes=' + start + '-' + end },
+      headers: {
+        Authorization: 'Bearer ' + token,
+        Range: 'bytes=' + start + '-' + end,
+      },
     });
+    if (resp.status === 416) return new Uint8Array(0);
     if (!resp.ok && resp.status !== 206) throw new Error('Audio range failed (' + resp.status + ')');
     return new Uint8Array(await resp.arrayBuffer());
+  }
+
+  async fetchAudioRange(fileId, start, end, signal) {
+    return this.fetchRange(fileId, start, end, signal);
   }
 
   async getStateMeta() { return { id: 'remote-state', modifiedTime: String(Date.now()) }; }
