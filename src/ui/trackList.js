@@ -179,7 +179,7 @@ export function stackRowHtml(item, ctx, { swoop = false, shiftY = 0 } = {}) {
       const inner = isMm
         ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', 22) + '</span><span class="star-fg">' + icon('star', on ? 13 : 15) + '</span>'
         : icon('star', 15);
-      stars += '<span class="st-star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + (filled ? '' : ' empty') + '">' + inner + '</span>';
+      stars += '<span class="st-star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + (filled ? '' : ' off') + '">' + inner + '</span>';
     }
   }
   const tipParts = [];

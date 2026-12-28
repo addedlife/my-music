@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.37.6',
+    notes: [
+      'Revoked accounts now switch cleanly to a "Contact the admin for access" screen with the signed-in user in the top right and Switch account.',
+      'Fixed misaligned gray stack stars, locked single songs and stacks into an exact 4-column grid, and cleared the top-right user pill from the bug-log icon.',
+    ],
+  },
+  {
     version: '2.37.5',
     notes: [
       'Aligned stars and action buttons into fixed vertical columns across stacks and single songs, with faded stack stars for "up to" ratings.',

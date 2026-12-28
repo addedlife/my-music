@@ -594,9 +594,29 @@ function renderBanner() {
 }
 
 let appMounted = false;
+function showGate() {
+  if (ctx.engine) { try { ctx.engine.pause(); } catch {} }
+  const toastsEl = document.getElementById('toasts');
+  if (toastsEl) toastsEl.innerHTML = '';
+  appMounted = false;
+  renderAuthGate({
+    root: $('#app'),
+    authClient,
+    onSignedIn: () => mountSignedInApp(),
+    onSignOut: async () => { await authClient.signOut(); await purgeUserCaches({ reload: true }); },
+  });
+}
+
 async function boot() {
   initUpdates();
   await authClient.init();
+  authClient.onChange(() => {
+    if (!authClient.isEnabled()) return;
+    const st = authClient.session && authClient.session.status;
+    if (appMounted && (!authClient.session || st !== 'active')) {
+      showGate();
+    }
+  });
   if (authClient.isEnabled() && (!authClient.session || authClient.session.status !== 'active')) {
     renderAuthGate({
       root: $('#app'),

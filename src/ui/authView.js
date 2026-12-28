@@ -2,6 +2,15 @@ import { escapeHtml as esc } from '../utils/normalize.js';
 import { toast } from './components.js';
 import { icon } from './icons.js';
 
+function gateTopBar(session) {
+  if (!session) return '';
+  const label = session.displayName || session.email || 'Signed in';
+  return '<div class="auth-topbar">' +
+    '<div class="auth-top-brand"><img src="./icon-192.png" alt=""><span>MusicMan</span></div>' +
+    '<div class="hdr-user" data-testid="header-user" title="Signed in as ' + esc(session.email || label) + '"><span class="hdr-user-name">' + esc(label) + '</span></div>' +
+    '</div>';
+}
+
 export function renderAuthGate({ root, authClient, onSignedIn, onSignOut }) {
   const session = authClient.session;
 
@@ -36,13 +45,14 @@ export function renderAuthGate({ root, authClient, onSignedIn, onSignOut }) {
   // 2. Pending approval screen
   if (session && session.status === 'pending') {
     root.innerHTML =
-      '<div class="auth-gate" data-testid="auth-pending">' +
+      '<div class="auth-gate with-top" data-testid="auth-pending">' +
+      gateTopBar(session) +
       '<div class="auth-card">' +
-      '<div class="auth-brand"><img src="./icon-192.png" alt=""><h1>MusicMan</h1></div>' +
       '<h2>Access pending approval</h2>' +
-      '<p class="muted">Signed in as <strong>' + esc(session.email || session.displayName) + '</strong>. Ask the library owner to approve your account in the Admin page.</p>' +
+      '<p class="muted">Signed in as <strong>' + esc(session.email || session.displayName) + '</strong>. Contact the admin to approve your account, or switch to another account.</p>' +
       '<div class="auth-actions">' +
       '<button class="btn primary" data-testid="auth-check-status">Check approval status</button>' +
+      '<button class="btn" data-testid="auth-switch">Switch account</button>' +
       '<button class="btn ghost" data-testid="auth-signout">Sign out</button>' +
       '</div></div></div>';
     root.querySelector('[data-testid="auth-check-status"]').onclick = async () => {
@@ -52,6 +62,7 @@ export function renderAuthGate({ root, authClient, onSignedIn, onSignOut }) {
         else toast('Still pending approval');
       } catch (e) { toast((e && e.message) || 'Could not check status', { kind: 'err' }); }
     };
+    root.querySelector('[data-testid="auth-switch"]').onclick = () => onSignOut();
     root.querySelector('[data-testid="auth-signout"]').onclick = () => onSignOut();
     return;
   }
@@ -59,14 +70,16 @@ export function renderAuthGate({ root, authClient, onSignedIn, onSignOut }) {
   // 3. Revoked screen
   if (session && session.status === 'revoked') {
     root.innerHTML =
-      '<div class="auth-gate" data-testid="auth-revoked">' +
+      '<div class="auth-gate with-top" data-testid="auth-revoked">' +
+      gateTopBar(session) +
       '<div class="auth-card">' +
-      '<div class="auth-brand"><img src="./icon-192.png" alt=""><h1>MusicMan</h1></div>' +
-      '<h2>Access revoked</h2>' +
-      '<p class="muted">Your access to this MusicMan library (' + esc(session.email) + ') has been disabled by the administrator.</p>' +
+      '<h2>Contact the admin for access</h2>' +
+      '<p class="muted">You’re signed in as <strong>' + esc(session.email || session.displayName || 'this account') + '</strong>, which doesn’t currently have access to MusicMan. Contact the admin to restore access, or switch to an approved account.</p>' +
       '<div class="auth-actions">' +
+      '<button class="btn primary" data-testid="auth-switch">Switch account</button>' +
       '<button class="btn ghost" data-testid="auth-signout">Sign out</button>' +
       '</div></div></div>';
+    root.querySelector('[data-testid="auth-switch"]').onclick = () => onSignOut();
     root.querySelector('[data-testid="auth-signout"]').onclick = () => onSignOut();
     return;
   }

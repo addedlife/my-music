@@ -241,9 +241,22 @@ export class AuthClient {
     }
     const data = await resp.json().catch(() => ({ ok: false, error: 'Invalid response' }));
     if (!resp.ok) {
+      const code = data.code || '';
+      if (resp.status === 403 && (code === 'revoked' || code === 'pending' || code === 'email_unverified')) {
+        const nextStatus = code === 'email_unverified' ? 'unverified' : code;
+        if (!this.session || this.session.status !== nextStatus) {
+          this.session = { ...(this.session || {}), status: nextStatus };
+          this._emit();
+        }
+      } else if (resp.status === 401 && _retried && /revoked/i.test(String(data.error || ''))) {
+        if (!this.session || this.session.status !== 'revoked') {
+          this.session = { ...(this.session || {}), status: 'revoked' };
+          this._emit();
+        }
+      }
       const err = new Error(data.error || 'Request failed (' + resp.status + ')');
       err.status = resp.status;
-      err.code = data.code || '';
+      err.code = code;
       throw err;
     }
     return data;
