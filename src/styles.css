@@ -301,7 +301,7 @@ a.btn{text-decoration:none}
 .np-art-wrap{width:min(100%,300px);margin:0 auto 18px}
 .np-head{display:flex;align-items:center;gap:10px}
 .np-titles{flex:1;min-width:0}
-.np-titles h2{margin:0;font-size:24px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-titles h2{margin:0;font-size:24px;font-weight:800;letter-spacing:-.02em;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
 .np-sub{margin:4px 0 0;color:var(--mut);font-size:14px;overflow-wrap:anywhere}
 .np-src{margin:2px 0 0;color:var(--mut);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
 .np-src-l{color:var(--txt);font-weight:600}.np-src.unknown .np-src-l{color:var(--mut);font-weight:500;font-style:italic}
@@ -761,17 +761,36 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
 
 .row-title-note{color:var(--mut);font-weight:500}
 
-/* Collapsed stack peak rating summary (read-only descriptive stars + heart) */
-.stack-rating{display:inline-flex;align-items:center;gap:1px;flex:none;margin-right:6px;cursor:pointer}
-.st-star{position:relative;width:19px;height:22px;display:grid;place-items:center;color:var(--star)}
+/* Strict column alignment across single songs and collapsed stacks */
+:root{--stars-col-w:114px;--row-tail-w:216px;--row-tail-upm-w:258px}
+.row-meta{flex:1 1 0;min-width:0;overflow:hidden}
+.row-stars{min-width:var(--stars-col-w);flex:0 0 auto;justify-content:flex-start}
+.row-tail{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex:0 0 auto;min-width:var(--row-tail-w)}
+.row.has-upm .row-tail{min-width:var(--row-tail-upm-w)}
+.stack-tail{justify-content:space-between}
+.stack-tail .stack-pill{margin-left:auto}
+.stack-rating{display:inline-flex;align-items:center;gap:1px;flex:0 0 auto;min-width:var(--stars-col-w);cursor:pointer}
+.st-star{position:relative;width:22px;height:30px;display:grid;place-items:center;color:var(--star);opacity:.48}
+.st-star.empty{color:var(--mut2);opacity:.16}
 .st-star .mm-star-bg{position:absolute;inset:0;display:grid;place-items:center;color:#3b82f6;pointer-events:none;z-index:0}
 .st-star .star-fg{position:relative;z-index:1;display:grid;place-items:center}
 .st-star.mm:not(.on) .star-fg{opacity:0}
 .st-star.mm.on .star-fg{color:var(--star)}
-.st-heart{position:relative;width:18px;height:20px;display:grid;place-items:center;margin-left:3px;color:var(--acc)}
+.st-heart{position:relative;width:36px;height:36px;display:grid;place-items:center;color:var(--acc);opacity:.5;cursor:pointer;flex:none}
 .st-heart .mm-heart-bg{position:absolute;inset:0;display:grid;place-items:center;color:#3b82f6;pointer-events:none;z-index:0}
 .st-heart .heart-fg{position:relative;z-index:1;display:grid;place-items:center}
 .st-heart.mm-liked:not(.on) .heart-fg{opacity:0}
+@media (pointer:coarse){
+  :root{--stars-col-w:124px;--row-tail-w:248px;--row-tail-upm-w:298px}
+  .st-star{width:24px}
+  .st-heart{width:44px;height:44px}
+}
+@media (max-width:640px){
+  :root{--stars-col-w:124px;--row-tail-w:90px;--row-tail-upm-w:136px}
+  .row-tail{gap:2px}
+  .st-star{width:24px}
+  .st-heart{display:none}
+}
 
 /* Inline song message/note icon + admin unread dot + modal */
 .ic.msg{position:relative;color:var(--mut2)}

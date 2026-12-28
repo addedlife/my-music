@@ -112,7 +112,8 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
     animCls = ' apple-shift';
     animStyle = ' style="--shift-y:' + shiftY + 'px"';
   }
-  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + (inStackLast ? ' in-stack-last' : '') + animCls + '"' + animStyle + ' data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
+  const showUpm = !ctx.session || canUseUpmaster(ctx.session);
+  return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + (inStackLast ? ' in-stack-last' : '') + (showUpm ? ' has-upm' : '') + animCls + '"' + animStyle + ' data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-act="play"' + (!ctx.session || canEditLibrary(ctx.session) ? ' title="Double-tap to edit"' : '') + '><div class="row-title" dir="ltr">' + formatTitleHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
     (() => {
@@ -135,14 +136,15 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
         (hasUnread ? '<i class="msg-dot" data-testid="msg-dot" aria-hidden="true"></i>' : '') +
         '</button>';
       return starsHtml(st.rating, { size: 15, cls: 'row-stars', mmRating: mmR }) +
+        '<div class="row-tail">' +
         '<button class="ic heart' + (st.liked ? ' on' : '') + (mmLk ? ' mm-liked' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + (mmLk ? ' (MusicMan liked)' : '') + '" data-testid="row-heart"' + (mmLk ? ' data-mm-liked="1"' : '') + '>' + heartInner + '</button>' +
         msgBtn;
     })() +
-    (!ctx.session || canUseUpmaster(ctx.session) ? '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' : '') +
+    (showUpm ? '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' : '') +
     dl +
     '<span class="row-dur">' + escapeHtml(t.durationText || '') + '</span>' +
     '<button class="ic more" data-act="more" aria-label="More actions" data-testid="row-more">' + icon('more', 19) + '</button>' +
-    '</div>';
+    '</div></div>';
 }
 
 
@@ -167,44 +169,48 @@ export function stackRowHtml(item, ctx, { swoop = false, shiftY = 0 } = {}) {
     }
   }
   const peak = Math.max(maxOwn, maxMm);
-  let stackRatingHtml = '';
-  if (peak > 0 || anyLiked || anyMmLiked) {
-    let stars = '';
-    for (let i = 1; i <= peak; i++) {
+  const showUpm = !ctx.session || canUseUpmaster(ctx.session);
+  let stars = '';
+  if (peak > 0) {
+    for (let i = 1; i <= 5; i++) {
       const on = i <= maxOwn;
       const isMm = showMm && i <= maxMm;
+      const filled = on || isMm;
       const inner = isMm
-        ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', 20) + '</span><span class="star-fg">' + icon('star', on ? 11 : 13) + '</span>'
-        : icon('star', 13);
-      stars += '<span class="st-star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + '">' + inner + '</span>';
+        ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', 22) + '</span><span class="star-fg">' + icon('star', on ? 13 : 15) + '</span>'
+        : icon('star', 15);
+      stars += '<span class="st-star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + (filled ? '' : ' empty') + '">' + inner + '</span>';
     }
-    let heart = '';
-    if (anyLiked || anyMmLiked) {
-      const hInner = anyMmLiked
-        ? '<span class="mm-heart-bg" aria-hidden="true">' + icon('heartFill', 17) + '</span><span class="heart-fg">' + icon('heartFill', 13) + '</span>'
-        : icon('heartFill', 14);
-      heart = '<span class="st-heart' + (anyLiked ? ' on' : '') + (anyMmLiked ? ' mm-liked' : '') + '">' + hInner + '</span>';
-    }
-    const tipParts = [];
-    if (maxOwn) tipParts.push('Best rated: ' + maxOwn + '★');
-    if (maxMm) tipParts.push('MusicMan best: ' + maxMm + '★');
-    if (anyLiked || anyMmLiked) tipParts.push('Has liked take');
-    stackRatingHtml = '<span class="stack-rating" data-testid="stack-rating" data-stack-toggle="' + escapeHtml(item.key) + '" title="' + escapeHtml(tipParts.join(' · ')) + '" aria-label="' + escapeHtml(tipParts.join(', ')) + '">' + stars + heart + '</span>';
+  }
+  const tipParts = [];
+  if (maxOwn) tipParts.push('Contains songs up to ' + maxOwn + '★');
+  if (maxMm) tipParts.push('MusicMan up to ' + maxMm + '★');
+  if (anyLiked || anyMmLiked) tipParts.push('Has liked take');
+  const stackRatingHtml = '<span class="stack-rating' + (peak > 0 ? ' has-peak' : '') + '" data-testid="stack-rating" data-stack-toggle="' + escapeHtml(item.key) + '" title="' + escapeHtml(tipParts.join(' · ') || 'No rated songs in stack yet') + '" aria-label="' + escapeHtml(tipParts.join(', ') || 'Unrated stack') + '">' + stars + '</span>';
+  let stackHeartHtml = '';
+  if (anyLiked || anyMmLiked) {
+    const hInner = anyMmLiked
+      ? '<span class="mm-heart-bg" aria-hidden="true">' + icon('heartFill', 21) + '</span><span class="heart-fg">' + icon(anyLiked ? 'heartFill' : 'heart', 17) + '</span>'
+      : icon('heartFill', 18);
+    stackHeartHtml = '<span class="st-heart' + (anyLiked ? ' on' : '') + (anyMmLiked ? ' mm-liked' : '') + '" data-stack-toggle="' + escapeHtml(item.key) + '" title="Contains a liked song">' + hInner + '</span>';
   }
   const depth = item.count >= 3 ? '3' : '2';
   const animCls = swoop ? ' apple-gather' : (shiftY ? ' apple-shift' : '');
   const animStyle = !swoop && shiftY ? ' style="--shift-y:' + shiftY + 'px"' : '';
-  return '<div class="row row-stack' + (hasCur ? ' current' : '') + animCls + '"' + animStyle + ' data-depth="' + depth + '" data-id="stack:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-row">' +
+  return '<div class="row row-stack' + (hasCur ? ' current' : '') + (showUpm ? ' has-upm' : '') + animCls + '"' + animStyle + ' data-depth="' + depth + '" data-id="stack:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-row">' +
     '<button class="row-art" data-stack-play="' + escapeHtml(item.key) + '" aria-label="Play stack">' + artHtml(lead, 'sm', hasCur) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-stack-toggle="' + escapeHtml(item.key) + '" role="button" tabindex="0" aria-expanded="false">' +
       '<div class="row-title" dir="ltr">' + formatTitleHtml(item.label) + '</div>' +
       '<div class="row-sub">' + playsHtml + '<span class="row-sub-main">' + subText + '</span></div>' +
     '</div>' +
     stackRatingHtml +
-    '<button type="button" class="stack-pill" data-stack-toggle="' + escapeHtml(item.key) + '" data-testid="stack-expand" aria-label="Expand ' + escapeHtml(item.label) + ' stack">' +
-      '<span>' + item.count + '</span>' + icon('chevronDown', 14) +
-    '</button>' +
-  '</div>';
+    '<div class="row-tail stack-tail">' +
+      stackHeartHtml +
+      '<button type="button" class="stack-pill" data-stack-toggle="' + escapeHtml(item.key) + '" data-testid="stack-expand" aria-label="Expand ' + escapeHtml(item.label) + ' stack">' +
+        '<span>' + item.count + '</span>' + icon('chevronDown', 14) +
+      '</button>' +
+    '</div>' +
+    '</div>';
 }
 
 export function stackHeaderHtml(item, { swoop = false, shiftY = 0 } = {}) {
