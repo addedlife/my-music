@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.37.0',
+    notes: [
+      'Fixed Hebrew song titles clipping on the left in Safari.',
+      'Added an inline message icon on every song to message MusicMan and save personal notes, with filled icons and unread dots for admins.',
+    ],
+  },
+  {
     version: '2.36.1',
     notes: [
       'Collapsed song stacks now show the highest star rating and heart contained inside (yellow, blue, or overlaid).',

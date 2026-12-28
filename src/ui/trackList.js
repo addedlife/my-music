@@ -122,8 +122,21 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
       const heartInner = mmLk
         ? '<span class="mm-heart-bg" aria-hidden="true">' + icon('heartFill', 23) + '</span><span class="heart-fg">' + icon(st.liked ? 'heartFill' : 'heart', 18) + '</span>'
         : icon(st.liked ? 'heartFill' : 'heart', 19);
+      const msgs = (ctx.messages && ctx.messages.get(t.fileId)) || [];
+      const isAdm = isAdminSession(ctx.session);
+      const myUid = ctx.session && ctx.session.uid;
+      const hasMsg = msgs.length > 0;
+      const hasUnread = isAdm && msgs.some((m) => !m.readByAdmin && m.uid !== myUid);
+      const msgLabel = isAdm
+        ? (hasUnread ? 'Unread song message' : (hasMsg ? 'View song messages' : 'Add song note'))
+        : (hasMsg ? 'View or edit your note' : 'Message MusicMan about this song');
+      const msgBtn = '<button class="ic msg' + (hasMsg ? ' on' : '') + (hasUnread ? ' unread' : '') + '" data-act="msg" aria-label="' + msgLabel + '" title="' + msgLabel + '" data-testid="row-msg"' + (hasUnread ? ' data-unread="1"' : '') + '>' +
+        icon(hasMsg ? 'msgFill' : 'msg', 18) +
+        (hasUnread ? '<i class="msg-dot" data-testid="msg-dot" aria-hidden="true"></i>' : '') +
+        '</button>';
       return starsHtml(st.rating, { size: 15, cls: 'row-stars', mmRating: mmR }) +
-        '<button class="ic heart' + (st.liked ? ' on' : '') + (mmLk ? ' mm-liked' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + (mmLk ? ' (MusicMan liked)' : '') + '" data-testid="row-heart"' + (mmLk ? ' data-mm-liked="1"' : '') + '>' + heartInner + '</button>';
+        '<button class="ic heart' + (st.liked ? ' on' : '') + (mmLk ? ' mm-liked' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + (mmLk ? ' (MusicMan liked)' : '') + '" data-testid="row-heart"' + (mmLk ? ' data-mm-liked="1"' : '') + '>' + heartInner + '</button>' +
+        msgBtn;
     })() +
     (!ctx.session || canUseUpmaster(ctx.session) ? '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' : '') +
     dl +
@@ -229,6 +242,7 @@ export function bindRowActions(host, ctx, getList, extra = {}) {
       ctx.engine.playList(ids, Math.max(0, ids.indexOf(id)), { shuffle: false });
     } else if (act === 'rate') ctx.actions.rate(id, Number(btn.dataset.v));
     else if (act === 'like') ctx.actions.toggleLike(id);
+    else if (act === 'msg') ctx.actions.openMessage && ctx.actions.openMessage(id);
     else if (act === 'upmaster') ctx.actions.upmasterSong && ctx.actions.upmasterSong(id);
     else if (act === 'dl') ctx.actions.toggleDownload(id);
     else if (act === 'more') ctx.actions.trackMenu(btn, id, extra);

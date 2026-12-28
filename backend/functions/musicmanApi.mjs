@@ -569,6 +569,71 @@ export function createMusicManApiHandler({
         return sendJson(res, 200, { ok: true, settings: next });
       }
 
+      // 9. Per-song listener-to-admin messages & personal song notes
+      if (path === '/messages' && method === 'GET') {
+        const check = await requireActiveUser(req);
+        if (check.error) return sendJson(res, check.error, { ok: false, code: check.code, error: check.message });
+        const snap = await db.collection('musicman_track_messages').get();
+        const isAdmin = check.user.role === 'admin';
+        const messages = (snap.docs || [])
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((m) => isAdmin || m.uid === check.decoded.uid)
+          .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        return sendJson(res, 200, { ok: true, messages });
+      }
+
+      if (path === '/messages' && method === 'POST') {
+        const check = await requireActiveUser(req);
+        if (check.error) return sendJson(res, check.error, { ok: false, code: check.code, error: check.message });
+        const trackId = String((req.body && req.body.trackId) || '').trim().slice(0, 200);
+        const trackTitle = String((req.body && req.body.trackTitle) || '').trim().slice(0, 300);
+        const text = String((req.body && req.body.text) || '').trim().slice(0, 2000);
+        if (!trackId) return sendJson(res, 400, { ok: false, error: 'trackId is required' });
+        const docId = encodeURIComponent(trackId) + '__' + check.decoded.uid;
+        const ref = db.collection('musicman_track_messages').doc(docId);
+        if (!text) {
+          await ref.delete();
+          return sendJson(res, 200, { ok: true, deleted: true, trackId });
+        }
+        const existingSnap = await ref.get();
+        const existing = existingSnap && existingSnap.exists ? existingSnap.data() : null;
+        const t = now();
+        const isAdmin = check.user.role === 'admin';
+        const msg = {
+          trackId,
+          trackTitle,
+          uid: check.decoded.uid,
+          email: check.user.email || '',
+          displayName: check.user.displayName || check.user.email || 'Listener',
+          role: check.user.role || 'listener',
+          text,
+          createdAt: (existing && existing.createdAt) || t,
+          updatedAt: t,
+          readByAdmin: isAdmin,
+          readAt: isAdmin ? t : 0,
+        };
+        await ref.set(msg);
+        return sendJson(res, 200, { ok: true, message: { id: docId, ...msg } });
+      }
+
+      if (path === '/messages/read' && method === 'POST') {
+        const check = await requireActiveUser(req, { adminOnly: true });
+        if (check.error) return sendJson(res, check.error, { ok: false, code: check.code, error: check.message });
+        const trackId = String((req.body && req.body.trackId) || '').trim().slice(0, 200);
+        if (!trackId) return sendJson(res, 400, { ok: false, error: 'trackId is required' });
+        const snap = await db.collection('musicman_track_messages').get();
+        const t = now();
+        let marked = 0;
+        for (const d of (snap.docs || [])) {
+          const data = d.data();
+          if (data && data.trackId === trackId && !data.readByAdmin) {
+            await db.collection('musicman_track_messages').doc(d.id).set({ ...data, readByAdmin: true, readAt: t });
+            marked++;
+          }
+        }
+        return sendJson(res, 200, { ok: true, marked });
+      }
+
       return sendJson(res, 404, { ok: false, error: 'Not found' });
     } catch (e) {
       return sendJson(res, 500, { ok: false, error: (e && e.message) || 'Internal error' });

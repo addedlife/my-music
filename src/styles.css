@@ -437,7 +437,8 @@ textarea.field{padding:12px;height:auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* polish pass */
-.row-title,.mini-t,.np-titles h2,.pl-name,.top-t,.q-t,.card-t{text-align:left;unicode-bidi:plaintext}
+.mini-t,.np-titles h2,.pl-name,.top-t,.q-t,.card-t{text-align:left;unicode-bidi:plaintext}
+.row-title{direction:ltr;unicode-bidi:isolate;text-align:left}
 .np-titles h2{unicode-bidi:plaintext}
 @media (max-width:899px){
  .np-grid{display:block;padding:58px 28px 32px}
@@ -771,3 +772,19 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
 .st-heart .mm-heart-bg{position:absolute;inset:0;display:grid;place-items:center;color:#3b82f6;pointer-events:none;z-index:0}
 .st-heart .heart-fg{position:relative;z-index:1;display:grid;place-items:center}
 .st-heart.mm-liked:not(.on) .heart-fg{opacity:0}
+
+/* Inline song message/note icon + admin unread dot + modal */
+.ic.msg{position:relative;color:var(--mut2)}
+.ic.msg.on{color:#3b82f6}
+.ic.msg.unread{color:#3b82f6}
+.msg-dot{position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--bg);pointer-events:none}
+.msg-list{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;max-height:220px;overflow:auto}
+.msg-card{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.msg-card.new{border-color:#3b82f6;background:color-mix(in srgb,#3b82f6 8%,var(--bg2))}
+.msg-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--mut);margin-bottom:4px}
+.msg-card-who{font-weight:600;color:var(--fg)}
+.msg-new-badge{font-size:10px;font-weight:700;text-transform:uppercase;padding:1px 6px;border-radius:999px;background:#3b82f6;color:#fff}
+.msg-card-body{font-size:13.5px;line-height:1.4;white-space:pre-wrap;word-break:break-word}
+.msg-textarea{width:100%;min-height:92px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);color:var(--fg);font:inherit;font-size:14px;resize:vertical;box-sizing:border-box}
+.msg-textarea:focus{outline:none;border-color:#3b82f6}
+.msg-hint{font-size:12px;color:var(--mut);margin:6px 0 0}

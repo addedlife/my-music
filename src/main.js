@@ -55,7 +55,7 @@ const BASE_TABS = [['library', 'Library', 'library'], ['playlists', 'Playlists',
 const activeTabs = () => canViewAdmin(ctx.session) ? [...BASE_TABS, ['admin', 'Admin', 'shield']] : BASE_TABS;
 
 const ctx = {
-  store, adapter, sync, downloads, edits, thumbs, auth: authClient, session: null, engine: null, actions: {},
+  store, adapter, sync, downloads, edits, thumbs, auth: authClient, session: null, engine: null, actions: {}, messages: new Map(),
   ui: { tab: 'library', playlistDetail: null, showOwnerRatings: false, splitOwnerRatings: false, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
   view: null,
   nav(tab, detail = null) { ctx.ui.tab = tab; ctx.ui.playlistDetail = tab === 'playlists' ? detail : null; renderView(); },
@@ -131,8 +131,119 @@ const recomputeStaleSoon = () => { clearTimeout(staleT); staleT = setTimeout(rec
 ctx.recomputeStale = recomputeStale;
 
 // ---------- actions ----------
+
+function setMessagesList(list) {
+  const map = new Map();
+  for (const m of (list || [])) {
+    if (!m || !m.trackId) continue;
+    const arr = map.get(m.trackId) || [];
+    arr.push(m);
+    map.set(m.trackId, arr);
+  }
+  ctx.messages = map;
+  ctx.refreshRows();
+}
+
+async function loadMessages() {
+  if (!authClient || !authClient.session || authClient.session.status !== 'active') return;
+  try {
+    const res = await authClient.apiFetch('/messages');
+    if (res && res.ok && Array.isArray(res.messages)) setMessagesList(res.messages);
+  } catch {}
+}
+ctx.loadMessages = loadMessages;
+
 const A = ctx.actions;
 A.rate = (id, v) => { const cur = store.stats(id).rating; const nv = cur === v ? 0 : v; store.mutate((s) => C.setRating(s, id, nv)); };
+A.openMessage = async (id) => {
+  const t = store.byId.get(id);
+  if (!t) return;
+  const isAdm = isAdminSession(ctx.session);
+  const myUid = (ctx.session && ctx.session.uid) || 'local';
+  const existing = (ctx.messages.get(id) || []).slice();
+  const listenerMsgs = existing.filter((m) => m.uid !== myUid);
+  const myMsg = existing.find((m) => m.uid === myUid);
+
+  // If admin opens a song with unread listener messages, mark them read right away.
+  if (isAdm && listenerMsgs.some((m) => !m.readByAdmin)) {
+    for (const m of listenerMsgs) m.readByAdmin = true;
+    ctx.refreshRows();
+    if (authClient && authClient.session) {
+      authClient.apiFetch('/messages/read', { method: 'POST', body: JSON.stringify({ trackId: id }) }).catch(() => {});
+    }
+  }
+
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const fmtTime = (ms) => {
+    if (!ms) return '';
+    try { return new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+    catch { return ''; }
+  };
+
+  let incomingHtml = '';
+  if (isAdm && listenerMsgs.length) {
+    incomingHtml = '<div class="msg-list" data-testid="msg-incoming-list">' + listenerMsgs.map((m) =>
+      '<div class="msg-card' + (!m.readAt ? ' new' : '') + '">' +
+        '<div class="msg-card-head"><span class="msg-card-who">' + esc(m.displayName || m.email || 'Listener') + '</span><span>' + fmtTime(m.updatedAt) + '</span></div>' +
+        '<div class="msg-card-body">' + esc(m.text) + '</div>' +
+      '</div>'
+    ).join('') + '</div>';
+  } else if (isAdm) {
+    incomingHtml = '<p class="muted" style="margin:0 0 10px">No listener messages on this song yet.</p>';
+  }
+
+  const placeholder = isAdm
+    ? 'Add your own note about this song...'
+    : 'Write a message to MusicMan about this song (it also stays saved here as your note)...';
+  const bodyHtml =
+    '<p class="muted" style="margin:0 0 10px;font-weight:600;color:var(--fg)">' + esc(t.title) + '</p>' +
+    incomingHtml +
+    '<textarea class="msg-textarea" data-testid="msg-input" placeholder="' + placeholder + '">' + esc(myMsg ? myMsg.text : '') + '</textarea>' +
+    '<p class="msg-hint">' + (isAdm ? 'Your personal note stays saved on this song.' : 'Sent to MusicMan and kept here as your note.') + '</p>';
+
+  const acts = [{ id: 'cancel', label: 'Close' }];
+  if (myMsg) acts.push({ id: 'clear', label: 'Clear', testid: 'msg-clear' });
+  acts.push({ id: 'save', label: isAdm ? 'Save note' : (myMsg ? 'Update & send' : 'Send to MusicMan'), primary: true, testid: 'msg-send' });
+
+  let draftText = myMsg ? myMsg.text : '';
+  const r = await modal({
+    title: isAdm ? 'Song messages & note' : (myMsg ? 'Your song note' : 'Message MusicMan'),
+    testid: 'msg-modal',
+    body: bodyHtml,
+    actions: acts,
+    onMount: (wrap) => {
+      const ta = wrap.querySelector('[data-testid="msg-input"]');
+      if (ta) {
+        ta.oninput = () => { draftText = ta.value; };
+        setTimeout(() => ta.focus(), 30);
+      }
+    },
+  });
+  if (!r || r.action === 'cancel') return;
+  const textToSave = r.action === 'clear' ? '' : String(draftText || '').trim();
+  try {
+    let savedMsg = null;
+    if (authClient && authClient.session && authClient.session.status === 'active') {
+      const res = await authClient.apiFetch('/messages', {
+        method: 'POST',
+        body: JSON.stringify({ trackId: id, trackTitle: t.title || '', text: textToSave }),
+      });
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Could not save message');
+      savedMsg = res.message || null;
+    } else if (textToSave) {
+      savedMsg = { trackId: id, uid: myUid, displayName: 'You', text: textToSave, updatedAt: Date.now(), readByAdmin: isAdm };
+    }
+    const nextArr = existing.filter((m) => m.uid !== myUid);
+    if (savedMsg) nextArr.unshift(savedMsg);
+    if (nextArr.length) ctx.messages.set(id, nextArr);
+    else ctx.messages.delete(id);
+    ctx.refreshRows();
+    toast(textToSave ? (isAdm ? 'Note saved' : 'Sent to MusicMan') : 'Note cleared');
+  } catch (err) {
+    toast((err && err.message) || 'Could not save message', { kind: 'err' });
+  }
+};
+
 A.toggleLike = (id) => { const l = !store.stats(id).liked; store.mutate((s) => C.setLiked(s, id, l)); if (l) toast('Added to Liked'); };
 A.openMusicManagerSettings = () => { if (!canUseUpmaster(ctx.session)) return; openMusicManagerHookSettings({ sync: () => ctx.buglog && ctx.buglog.sync(), onSaved: () => ctx.view && ctx.view.onSync && ctx.view.onSync() }); };
 A.upmasterSong = (id) => {
@@ -503,6 +614,7 @@ async function mountSignedInApp() {
   if (appMounted) return;
   appMounted = true;
   ctx.session = authClient.session;
+  loadMessages();
   const isListener = !!(ctx.session && !isAdminSession(ctx.session));
   if (isListener) {
     ctx.ui.library.sort = 'rating';
