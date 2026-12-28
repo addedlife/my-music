@@ -153,9 +153,8 @@ export function libraryView(ctx, root) {
   const ui = ctx.ui.library;
   const isListenerUser = () => !!(ctx.session && !isAdminSession(ctx.session));
   const pills = () => {
-    const p = [['all', 'All'], ['liked', 'Liked'], ['unplayed', 'Unplayed'], ['unrated', 'Unrated'], ['offline', 'Offline'], ['rated', '4★ & up']];
-    if (ctx.store.hasInstrumental) p.push(['instrumental', 'Instrumental']);
     const showMm = isListenerUser() && !!ctx.ui.showOwnerRatings;
+    const p = [['all', 'All']];
     if (isListenerUser()) {
       p.push(['mm-ratings', 'Show MusicMan’s Ratings']);
       if (showMm) {
@@ -163,6 +162,8 @@ export function libraryView(ctx, root) {
         p.push(['mm-liked', 'Blue ♥']);
       }
     }
+    p.push(['liked', 'Liked'], ['unplayed', 'Unplayed'], ['unrated', 'Unrated'], ['offline', 'Offline'], ['rated', '4★ & up']);
+    if (ctx.store.hasInstrumental) p.push(['instrumental', 'Instrumental']);
     const f = ui.filters;
     const on = {
       all: !f.liked && !f.unplayed && !f.unrated && !f.offline && !f.minRating && !f.mmMinRating && !f.mmLiked && !f.instrumental,
