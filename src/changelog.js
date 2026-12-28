@@ -8,7 +8,8 @@ export const CHANGELOG = [
   {
     version: '2.35.0',
     notes: [
-      'MusicMan’s blue stars and heart now sit neatly behind the regular stars and heart with a blue outline when ratings overlap, and extra filter pills moved into a spacious Filters popup.',
+      'Blue MusicMan stars and hearts now sit directly behind the regular stars and hearts with a blue border when ratings overlap.',
+      'Extra filter pills moved into a cleaner, more spacious Filters popup.',
     ],
   },
   {
