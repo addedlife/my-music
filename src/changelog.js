@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.34.1',
+    notes: [
+      'Fixed the Account card in Settings so long email addresses stay neatly inside the card instead of overlapping the Sync card.',
+    ],
+  },
+  {
     version: '2.34.0',
     date: '2026-12-27',
     notes: [
