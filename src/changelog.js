@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.37.1',
+    notes: [
+      'Library header now shows the signed-in user with a shield icon for admins only, and Settings no longer shows a Listener role pill.',
+    ],
+  },
+  {
     version: '2.37.0',
     notes: [
       'Fixed Hebrew song titles clipping on the left in Safari.',
