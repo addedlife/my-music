@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.37.7',
+    notes: [
+      'Updated the sign-in screen to outlined pill buttons and inputs with the Google logo on Sign in with Google.',
+    ],
+  },
+  {
     version: '2.37.6',
     notes: [
       'Revoked accounts now switch cleanly to a "Contact the admin for access" screen with the signed-in user in the top right and Switch account.',
