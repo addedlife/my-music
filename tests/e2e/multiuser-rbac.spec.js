@@ -60,6 +60,7 @@ test.describe('Multi-user auth gates, RBAC, and Admin page', () => {
     await expect(page.locator('[data-testid="sort-label"]')).toHaveText('MusicMan’s Rating');
     // Overlaid blue stars appear directly on regular star controls (no extra pill badge per row)
     await expect(page.locator('.stars.has-mm').first()).toBeVisible();
+    await expect(page.locator('.star.mm .mm-star-bg svg path').first()).toBeVisible();
     await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
 
     // Toggle off, then click pill again -> Yes/No popup -> Yes turns back on

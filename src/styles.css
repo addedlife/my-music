@@ -725,6 +725,7 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
 
 /* MusicMan synced owner ratings: overlaid blue stars & heart behind regular stars/heart */
 .star{position:relative}
+.star.mm{opacity:1}
 .star .mm-star-bg{position:absolute;inset:0;display:grid;place-items:center;color:#3b82f6;pointer-events:none;z-index:0}
 .star .star-fg{position:relative;z-index:1;display:grid;place-items:center}
 .star.mm:not(.on) .star-fg{opacity:0}
