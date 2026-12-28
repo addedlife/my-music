@@ -1,1 +1,1 @@
-{"version":"2.37.1","build":"17ea9a188e77","buildTime":"2026-12-28T00:49:40.171Z","minSafeVersion":"0.0.0","notes":["Library header now shows the signed-in user with a shield icon for admins only, and Settings no longer shows a Listener role pill."]}
+{"version":"2.37.2","build":"f93e83619000","buildTime":"2026-12-28T00:51:20.776Z","minSafeVersion":"0.0.0","notes":["Fixed song messages failing with \"Load failed\" when submitting."]}
