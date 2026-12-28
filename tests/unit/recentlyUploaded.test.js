@@ -6,7 +6,7 @@ const ids = (tracks) => tracks.map((t) => t.fileId);
 
 describe('Recently Uploaded sort', () => {
   it('lists Recently Uploaded next to Newest and Oldest', () => {
-    expect(SORTS.map((s) => s.id)).toEqual(['title', 'newest', 'oldest', 'uploaded', 'rating', 'plays', 'duration']);
+    expect(SORTS.map((s) => s.id)).toEqual(['title', 'newest', 'oldest', 'uploaded', 'rating', 'mmRating', 'plays', 'duration']);
     expect(SORTS.find((s) => s.id === 'uploaded').label).toBe('Recently Uploaded');
   });
 
