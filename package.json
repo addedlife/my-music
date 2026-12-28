@@ -1,6 +1,6 @@
 {
   "name": "drive-music-player",
-  "version": "2.34.3",
+  "version": "2.35.0",
   "description": "Private offline Google Drive music player (PWA)",
   "scripts": {
     "dev": "vite",

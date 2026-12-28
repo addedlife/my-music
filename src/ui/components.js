@@ -30,9 +30,17 @@ export function artHtml(track, cls = '', playingBars = false) {
 }
 
 // ---------- stars ----------
-export function starsHtml(rating, { size = 16, cls = '', testid = '' } = {}) {
-  let s = '<div class="stars ' + cls + '" role="radiogroup" aria-label="Rating"' + (testid ? ' data-testid="' + testid + '"' : '') + '>';
-  for (let i = 1; i <= 5; i++) s += '<button class="star' + (i <= rating ? ' on' : '') + '" data-act="rate" data-v="' + i + '" role="radio" aria-checked="' + (i === rating) + '" aria-label="Rate ' + i + ' star' + (i > 1 ? 's' : '') + '">' + icon('star', size) + '</button>';
+export function starsHtml(rating, { size = 16, cls = '', testid = '', mmRating = 0 } = {}) {
+  const mm = Number(mmRating) || 0;
+  let s = '<div class="stars ' + cls + (mm > 0 ? ' has-mm' : '') + '" role="radiogroup" aria-label="Rating"' + (testid ? ' data-testid="' + testid + '"' : '') + (mm > 0 ? ' data-mm-rating="' + mm + '"' : '') + '>';
+  for (let i = 1; i <= 5; i++) {
+    const on = i <= rating;
+    const isMm = mm > 0 && i <= mm;
+    const inner = isMm
+      ? '<span class="mm-star-bg" aria-hidden="true">' + icon('starFill', size + 5) + '</span><span class="star-fg">' + icon('star', size) + '</span>'
+      : icon('star', size);
+    s += '<button class="star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + '" data-act="rate" data-v="' + i + '" role="radio" aria-checked="' + (i === rating) + '" aria-label="Rate ' + i + ' star' + (i > 1 ? 's' : '') + (isMm ? ' (MusicMan rated ' + mm + ')' : '') + '">' + inner + '</button>';
+  }
   return s + '</div>';
 }
 

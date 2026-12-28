@@ -454,10 +454,9 @@ textarea.field{padding:12px;height:auto}
 
 /* MusicMan review pass */
 [hidden]{display:none!important}
-.pills{overflow:visible;align-items:center}
-.pills-q{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;padding:0 22px 2px 0}
-.pills-q::-webkit-scrollbar{display:none}
-.pills-t{display:flex;align-items:center;gap:6px;flex:none;padding-left:8px;border-left:1px solid var(--line)}
+.pills{overflow:visible;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.pills-q{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+.pills-t{display:flex;align-items:center;gap:6px;flex:none;margin-left:auto}
 .ic:disabled{opacity:.28;pointer-events:none}
 .ic.danger{color:#e5484d}
 .btn.on{color:var(--acc)}
@@ -490,7 +489,7 @@ textarea.field{padding:12px;height:auto}
 /* real-data polish: long bracketed producer notes are stage directions, not headings */
 .lyr-dir{margin:10px 0 2px;font-size:12.5px;line-height:1.5;font-style:italic;color:var(--mut);font-weight:500;max-width:60ch}
 .lyr-h{margin-top:20px}
-.pills-q{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
+
 /* metrics layout polish */
 @media (min-width:900px){.m-grid{grid-auto-flow:dense}.m-grid>.panel:nth-child(2){grid-row:span 2}}
 @media (max-width:640px){.stat-grid{grid-template-columns:1fr 1fr}.stat-grid .stat:last-child:nth-child(odd){grid-column:1/-1}}
@@ -724,38 +723,33 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
 .admin-toggle:last-child{border-bottom:none;}
 .admin-toggle input{margin-top:4px;transform:scale(1.15);}
 
-/* MusicMan synced owner ratings (blue stars & blue heart for listener accounts) */
-.mm-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(59, 130, 246, 0.14);
-  border: 1px solid rgba(59, 130, 246, 0.32);
-  color: #3b82f6;
-  flex-shrink: 0;
-  line-height: 1;
-}
-.mm-stars {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  color: #3b82f6;
-}
-.mm-heart {
-  display: inline-flex;
-  align-items: center;
-  color: #3b82f6;
-}
-.pill.pill-mm.on {
-  background: #2563eb;
-  border-color: #3b82f6;
-  color: #fff;
-}
-.fp-mm-lbl {
-  color: #60a5fa;
-}
+/* MusicMan synced owner ratings: overlaid blue stars & heart behind regular stars/heart */
+.star{position:relative}
+.star .mm-star-bg{position:absolute;inset:0;display:grid;place-items:center;color:#3b82f6;pointer-events:none;z-index:0}
+.star .star-fg{position:relative;z-index:1;display:grid;place-items:center}
+.star.mm:not(.on) .star-fg{opacity:0}
+.star.mm.on .star-fg{color:var(--star)}
+.ic.heart{position:relative}
+.ic.heart .mm-heart-bg{position:absolute;inset:0;display:grid;place-items:center;color:#3b82f6;pointer-events:none;z-index:0}
+.ic.heart .heart-fg{position:relative;z-index:1;display:grid;place-items:center}
+.ic.heart.mm-liked:not(.on) .heart-fg{opacity:0}
+.pill.pill-mm.on{background:#2563eb;border-color:#3b82f6;color:#ffffff}
+.fp-mm-lbl{color:#60a5fa!important}
+
+/* Spacious Filters popup */
+.popover.pad[data-testid="filters-pop"]{width:min(420px,calc(100vw - 24px));max-width:min(420px,calc(100vw - 24px));max-height:min(78vh,640px);overflow-y:auto;padding:18px 20px}
+.filters-pop{gap:14px}
+.filters-pop h4{font-size:17px;letter-spacing:-.01em}
+.fp-sec{display:flex;flex-direction:column;gap:8px}
+.fp-sec-lbl{font-size:12.5px;font-weight:650;color:var(--mut)}
+.fp-chips{display:flex;flex-wrap:wrap;gap:8px}
+.fp-chip{height:36px;padding:0 14px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);color:var(--txt);font-size:13px;font-weight:600;transition:all .15s}
+.fp-chip:hover{background:var(--hover)}
+.fp-chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.fp-chip.mm{border-color:rgba(59,130,246,.35);color:#93c5fd}
+.fp-chip.mm.on{background:#2563eb;border-color:#3b82f6;color:#fff}
+.fp-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:460px){.fp-grid2{grid-template-columns:1fr}}
 
 /* Settings Account card layout */
 .account-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 4px;min-width:0}

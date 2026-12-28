@@ -155,31 +155,27 @@ export function libraryView(ctx, root) {
   const isListenerUser = () => !!(ctx.session && !isAdminSession(ctx.session));
   const pills = () => {
     const showMm = isListenerUser() && !!ctx.ui.showOwnerRatings;
+    const f = ui.filters;
+    const hasAnyFilter = activeFilterCount(f) > 0;
     const p = [['all', 'All']];
     if (isListenerUser()) {
       p.push(['mm-ratings', 'Show MusicMan’s Ratings']);
-      if (showMm) {
-        p.push(['mm-rated', 'Blue 4★ & up']);
-        p.push(['mm-liked', 'Blue ♥']);
-      }
+    } else {
+      p.push(['liked', 'Liked'], ['rated', '4★ & up']);
     }
-    p.push(['liked', 'Liked'], ['unplayed', 'Unplayed'], ['unrated', 'Unrated'], ['offline', 'Offline'], ['rated', '4★ & up']);
-    if (ctx.store.hasInstrumental) p.push(['instrumental', 'Instrumental']);
-    const f = ui.filters;
     const on = {
-      all: !f.liked && !f.unplayed && !f.unrated && !f.offline && !f.minRating && !f.mmMinRating && !f.mmLiked && !f.instrumental,
-      liked: f.liked, unplayed: f.unplayed, unrated: f.unrated, offline: f.offline, rated: f.minRating >= 4, instrumental: f.instrumental,
+      all: !hasAnyFilter,
+      liked: f.liked,
+      rated: f.minRating >= 4,
       'mm-ratings': showMm,
-      'mm-rated': f.mmMinRating >= 4,
-      'mm-liked': !!f.mmLiked,
     };
-    const adv = (selectedModels(f).length ? 1 : 0) + (f.archive ? 1 : 0) + (f.source ? 1 : 0) + (f.mmMinRating ? 1 : 0) + (f.mmLiked ? 1 : 0);
+    const adv = activeFilterCount(f);
     return '<div class="pills-q">' + p.map(([id, l]) => {
-      const mmCls = (id === 'mm-ratings' || id === 'mm-rated' || id === 'mm-liked') ? ' pill-mm' : '';
+      const mmCls = id === 'mm-ratings' ? ' pill-mm' : '';
       return '<button class="pill' + mmCls + (on[id] ? ' on' : '') + '" data-pill="' + id + '" data-testid="pill-' + id + '" aria-pressed="' + !!on[id] + '">' + l + '</button>';
     }).join('') + '</div>' +
       '<div class="pills-t"><button class="pill icon' + (ui.stacked ? ' on' : '') + '" data-testid="stack-btn" aria-pressed="' + !!ui.stacked + '" aria-label="Stack songs by name" title="Stack songs with the same name">' + icon('layers', 16) + '<span class="pl-lbl">Stack</span></button>' +
-      '<button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
+      '<button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="Filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
       '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + (SORTS.find((s) => s.id === ui.sort) || SORTS[0]).label + '</span></button></div>';
   };
   const header = '<div class="search"><span class="s-ic">' + icon('search', 18) + '</span><input type="search" dir="auto" autocomplete="off" spellcheck="false" placeholder="Search songs, lyrics, styles" aria-label="Search" data-testid="search-input" value="' + escapeHtml(ui.query) + '"><button class="s-clear" data-testid="search-clear" aria-label="Clear search"' + (ui.query ? '' : ' hidden') + '>' + icon('x', 14) + '</button></div><div class="pills" data-testid="pills"></div>';
@@ -228,6 +224,7 @@ export function libraryView(ctx, root) {
             ctx.ui.showOwnerRatings = true;
             try { localStorage.setItem(mmKey, '1'); } catch {}
             renderPills(); v.update();
+            if (ctx.sync && ctx.sync.refreshIndex && ctx.store.tracks.length && !ctx.store.tracks.some((tr) => tr.mmRating || tr.mmLiked)) { ctx.sync.refreshIndex().catch(() => {}); }
           });
         }
         return;
@@ -258,16 +255,34 @@ export function libraryView(ctx, root) {
           return '<button type="button" class="model-opt' + (on ? ' on' : '') + '" data-model="' + escapeHtml(m) + '" data-testid="filter-model-opt" role="checkbox" aria-checked="' + on + '" aria-pressed="' + on + '"><span class="model-check" aria-hidden="true">' + icon('check', 12) + '</span><span>' + escapeHtml(rowSource(m)) + '</span></button>';
         }).join('')
       : '<span class="fp-model-empty">No models recorded</span>';
+    const showMm = isListenerUser() && !!ctx.ui.showOwnerRatings;
+    const quickChips = [
+      ['liked', 'Liked', !!f.liked, false],
+      ['rated', '4★ & up', f.minRating >= 4, false],
+      ['unrated', 'Unrated', !!f.unrated, false],
+      ['unplayed', 'Unplayed', !!f.unplayed, false],
+      ['offline', 'Offline', !!f.offline, false],
+      ...(ctx.store.hasInstrumental ? [['instrumental', 'Instrumental', !!f.instrumental, false]] : []),
+      ...(showMm ? [['mm-rated', 'Blue 4★ & up', f.mmMinRating >= 4, true], ['mm-liked', 'Blue ♥', !!f.mmLiked, true]] : []),
+    ];
+    const quickHtml = '<div class="fp-sec"><span class="fp-sec-lbl">Quick filters</span><div class="fp-chips">' +
+      quickChips.map(([id, label, on, isMm]) => '<button type="button" class="fp-chip' + (isMm ? ' mm' : '') + (on ? ' on' : '') + '" data-fp-chip="' + id + '" data-testid="filter-chip-' + id + '" aria-pressed="' + on + '">' + label + '</button>').join('') +
+      '</div></div>';
     const el = popover(anchor, '<div class="filters-pop"><h4>Filters</h4>' +
-      '<label>Source<select class="field" data-f="source" data-testid="filter-source">' + SOURCE_FILTERS.map((o) => '<option value="' + o.id + '"' + (o.id === (f.source || '') ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select></label>' +
+      quickHtml +
+      '<div class="fp-grid2">' +
+      '<label>' + (showMm ? 'Your rating (yellow ★)' : 'Minimum rating') + '<select class="field" data-f="minRating" data-testid="filter-rating"><option value="0">Any</option>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === f.minRating ? ' selected' : '') + '>' + '★'.repeat(n) + (n < 5 ? ' & up' : '') + '</option>').join('') + '</select></label>' +
+      (showMm
+        ? '<label class="fp-mm-lbl">MusicMan’s rating (blue ★)<select class="field" data-f="mmMinRating" data-testid="filter-mm-rating"><option value="0">Any</option>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === f.mmMinRating ? ' selected' : '') + '>' + '★'.repeat(n) + (n < 5 ? ' & up' : '') + '</option>').join('') + '</select></label>'
+        : '<label>Source<select class="field" data-f="source" data-testid="filter-source">' + SOURCE_FILTERS.map((o) => '<option value="' + o.id + '"' + (o.id === (f.source || '') ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select></label>') +
+      '</div>' +
+      (showMm
+        ? '<div class="fp-grid2"><label class="fp-mm-lbl">MusicMan’s blue heart<select class="field" data-f="mmLiked" data-testid="filter-mm-liked"><option value="0"' + (!f.mmLiked ? ' selected' : '') + '>Any</option><option value="1"' + (f.mmLiked ? ' selected' : '') + '>Blue heart only</option></select></label>' +
+          '<label>Source<select class="field" data-f="source" data-testid="filter-source">' + SOURCE_FILTERS.map((o) => '<option value="' + o.id + '"' + (o.id === (f.source || '') ? ' selected' : '') + '>' + o.label + '</option>').join('') + '</select></label></div>'
+        : '') +
       '<div class="fp-model-sec"><div class="fp-model-head"><span class="fp-model-lbl">Models <em class="fp-model-meta" data-testid="filter-models-count">' + modelMeta(curModels.length) + '</em></span><button type="button" class="fp-model-all" data-model-all data-testid="filter-models-all"' + (curModels.length ? '' : ' disabled') + '>All</button></div>' +
       '<div class="model-picker" data-testid="filter-model" role="group" aria-label="Models" aria-multiselectable="true">' + modelOptsHtml + '</div></div>' +
       '<label>Archive<select class="field" data-f="archive" data-testid="filter-archive">' + opt(ctx.store.archives, f.archive) + '</select></label>' +
-      '<label>' + (isListenerUser() && ctx.ui.showOwnerRatings ? 'Your rating (yellow ★)' : 'Minimum rating') + '<select class="field" data-f="minRating" data-testid="filter-rating"><option value="0">Any</option>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === f.minRating ? ' selected' : '') + '>' + '★'.repeat(n) + (n < 5 ? ' & up' : '') + '</option>').join('') + '</select></label>' +
-      (isListenerUser() && ctx.ui.showOwnerRatings
-        ? '<label class="fp-mm-lbl">MusicMan’s rating (blue ★)<select class="field" data-f="mmMinRating" data-testid="filter-mm-rating"><option value="0">Any</option>' + [1, 2, 3, 4, 5].map((n) => '<option value="' + n + '"' + (n === f.mmMinRating ? ' selected' : '') + '>' + '★'.repeat(n) + (n < 5 ? ' & up' : '') + '</option>').join('') + '</select></label>' +
-          '<label class="fp-mm-lbl">MusicMan’s blue heart<select class="field" data-f="mmLiked" data-testid="filter-mm-liked"><option value="0"' + (!f.mmLiked ? ' selected' : '') + '>Any</option><option value="1"' + (f.mmLiked ? ' selected' : '') + '>Blue heart only</option></select></label>'
-        : '') +
       '<div class="fp-actions"><button class="btn ghost sm" data-testid="filters-reset">Reset all</button><button class="btn primary sm" data-testid="filters-done">Done</button></div></div>', { testid: 'filters-pop', cls: 'pad' });
     if (!el) return;
     const syncModelUi = () => {
@@ -283,7 +298,41 @@ export function libraryView(ctx, root) {
       const allBtn = el.querySelector('[data-model-all]');
       if (allBtn) allBtn.disabled = sel.size === 0;
     };
+    const syncChipsUi = () => {
+      const map = {
+        liked: !!f.liked,
+        rated: f.minRating >= 4,
+        unrated: !!f.unrated,
+        unplayed: !!f.unplayed,
+        offline: !!f.offline,
+        instrumental: !!f.instrumental,
+        'mm-rated': f.mmMinRating >= 4,
+        'mm-liked': !!f.mmLiked,
+      };
+      el.querySelectorAll('[data-fp-chip]').forEach((b) => {
+        const on = !!map[b.dataset.fpChip];
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+      const rSel = el.querySelector('[data-testid="filter-rating"]');
+      if (rSel) rSel.value = String(f.minRating || 0);
+      const mmRSel = el.querySelector('[data-testid="filter-mm-rating"]');
+      if (mmRSel) mmRSel.value = String(f.mmMinRating || 0);
+      const mmLSel = el.querySelector('[data-testid="filter-mm-liked"]');
+      if (mmLSel) mmLSel.value = f.mmLiked ? '1' : '0';
+    };
     el.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-fp-chip]');
+      if (chip) {
+        const cid = chip.dataset.fpChip;
+        if (cid === 'rated') { f.minRating = f.minRating >= 4 ? 0 : 4; if (f.minRating) f.unrated = false; }
+        else if (cid === 'unrated') { f.unrated = !f.unrated; if (f.unrated) f.minRating = 0; }
+        else if (cid === 'mm-rated') { f.mmMinRating = f.mmMinRating >= 4 ? 0 : 4; }
+        else if (cid === 'mm-liked') { f.mmLiked = !f.mmLiked; }
+        else f[cid] = !f[cid];
+        syncChipsUi(); renderPills(); v.update();
+        return;
+      }
       const optBtn = e.target.closest('[data-model]');
       if (optBtn) {
         f.models = toggleModel(selectedModels(f), optBtn.dataset.model);
@@ -300,7 +349,7 @@ export function libraryView(ctx, root) {
       const s = e.target.closest('[data-f]'); if (!s) return;
       f[s.dataset.f] = (s.dataset.f === 'minRating' || s.dataset.f === 'mmMinRating') ? Number(s.value) : (s.dataset.f === 'mmLiked' ? s.value === '1' : s.value);
       if (s.dataset.f === 'minRating' && f.minRating > 0) f.unrated = false;
-      renderPills(); v.update();
+      syncChipsUi(); renderPills(); v.update();
     });
     el.querySelector('[data-testid="filters-reset"]').onclick = () => { ui.filters = defaultFilters(); renderPills(); v.update(); closePopover(); };
     el.querySelector('[data-testid="filters-done"]').onclick = () => closePopover();

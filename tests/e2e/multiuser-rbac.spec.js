@@ -58,22 +58,22 @@ test.describe('Multi-user auth gates, RBAC, and Admin page', () => {
     await expect(pill).toBeVisible();
     await expect(pill).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-testid="sort-label"]')).toHaveText('MusicMan’s Rating');
-    await expect(page.locator('[data-testid="mm-row-ratings"]').first()).toBeVisible();
+    // Overlaid blue stars appear directly on regular star controls (no extra pill badge per row)
+    await expect(page.locator('.stars.has-mm').first()).toBeVisible();
+    await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
 
     // Toggle off, then click pill again -> Yes/No popup -> Yes turns back on
     await pill.click();
-    await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
+    await expect(page.locator('.stars.has-mm')).toHaveCount(0);
     await pill.click();
     await expect(page.getByText('Show MusicMan’s ratings with blue stars and heart?')).toBeVisible();
     await page.getByRole('button', { name: 'Yes' }).click();
+    await expect(page.locator('.stars.has-mm').first()).toBeVisible();
 
-    // Blue stars/heart badges visible again on rows
-    await expect(page.locator('[data-testid="mm-row-ratings"]').first()).toBeVisible();
-    await expect(page.locator('[data-testid="pill-mm-rated"]')).toBeVisible();
-    await expect(page.locator('[data-testid="pill-mm-liked"]')).toBeVisible();
-
-    // Filters popover shows both yellow and blue star rating filters
+    // Spacious Filters popover shows quick filter chips + both yellow and blue star rating filters
     await page.locator('[data-testid="filters-btn"]').click();
+    await expect(page.locator('[data-testid="filter-chip-mm-rated"]')).toBeVisible();
+    await expect(page.locator('[data-testid="filter-chip-mm-liked"]')).toBeVisible();
     await expect(page.locator('[data-testid="filter-rating"]')).toBeVisible();
     await expect(page.locator('[data-testid="filter-mm-rating"]')).toBeVisible();
     await expect(page.locator('[data-testid="filter-mm-liked"]')).toBeVisible();

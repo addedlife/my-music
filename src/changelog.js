@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.35.0',
+    notes: [
+      'MusicMan’s blue stars and heart now sit neatly behind the regular stars and heart with a blue outline when ratings overlap, and extra filter pills moved into a spacious Filters popup.',
+    ],
+  },
+  {
     version: '2.34.3',
     notes: [
       'Listener accounts now start with Show MusicMan’s Ratings turned on and the Library sorted by MusicMan’s star ratings by default.',

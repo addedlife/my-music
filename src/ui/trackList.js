@@ -101,16 +101,15 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-act="play"' + (!ctx.session || canEditLibrary(ctx.session) ? ' title="Double-tap to edit"' : '') + '><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
     (() => {
-      if (!(ctx.ui && ctx.ui.showOwnerRatings && ctx.session && !isAdminSession(ctx.session))) return '';
-      const r = Number(t.mmRating) || 0;
-      const lk = !!t.mmLiked;
-      if (!r && !lk) return '';
-      const stars = r ? '<span class="mm-stars" aria-label="MusicMan rated ' + r + ' of 5">' + Array.from({ length: r }, () => icon('starFill', 12)).join('') + '</span>' : '';
-      const heart = lk ? '<span class="mm-heart" aria-label="MusicMan liked">' + icon('heartFill', 13) + '</span>' : '';
-      return '<span class="mm-badges" data-testid="mm-row-ratings" title="MusicMan’s rating">' + stars + heart + '</span>';
+      const showMm = !!(ctx.ui && ctx.ui.showOwnerRatings && ctx.session && !isAdminSession(ctx.session));
+      const mmR = showMm ? (Number(t.mmRating) || 0) : 0;
+      const mmLk = showMm && !!t.mmLiked;
+      const heartInner = mmLk
+        ? '<span class="mm-heart-bg" aria-hidden="true">' + icon('heartFill', 23) + '</span><span class="heart-fg">' + icon(st.liked ? 'heartFill' : 'heart', 18) + '</span>'
+        : icon(st.liked ? 'heartFill' : 'heart', 19);
+      return starsHtml(st.rating, { size: 15, cls: 'row-stars', mmRating: mmR }) +
+        '<button class="ic heart' + (st.liked ? ' on' : '') + (mmLk ? ' mm-liked' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + (mmLk ? ' (MusicMan liked)' : '') + '" data-testid="row-heart"' + (mmLk ? ' data-mm-liked="1"' : '') + '>' + heartInner + '</button>';
     })() +
-    starsHtml(st.rating, { size: 15, cls: 'row-stars' }) +
-    '<button class="ic heart' + (st.liked ? ' on' : '') + '" data-act="like" aria-pressed="' + st.liked + '" aria-label="' + (st.liked ? 'Unlike' : 'Like') + '" data-testid="row-heart">' + icon(st.liked ? 'heartFill' : 'heart', 19) + '</button>' +
     (!ctx.session || canUseUpmaster(ctx.session) ? '<button class="ic upmaster" data-act="upmaster" aria-label="Upmaster this song AI" title="Upmaster this song AI" data-testid="row-upmaster">' + icon('upmaster', 19) + '</button>' : '') +
     dl +
     '<span class="row-dur">' + escapeHtml(t.durationText || '') + '</span>' +
