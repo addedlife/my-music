@@ -1,1 +1,1 @@
-{"version":"2.37.2","build":"f93e83619000","buildTime":"2026-12-28T00:51:20.776Z","minSafeVersion":"0.0.0","notes":["Fixed song messages failing with \"Load failed\" when submitting."]}
+{"version":"2.37.3","build":"704c1f7229e8","buildTime":"2026-12-28T00:53:27.574Z","minSafeVersion":"0.0.0","notes":["Made MusicMan blue stars slightly larger and overlapping yellow stars slightly smaller so the blue border stands out clearly."]}
