@@ -503,10 +503,18 @@ async function mountSignedInApp() {
   if (appMounted) return;
   appMounted = true;
   ctx.session = authClient.session;
-  try {
-    const mmKey = 'dmp:showOwnerRatings:' + ((ctx.session && ctx.session.uid) || 'anon');
-    ctx.ui.showOwnerRatings = !!(ctx.session && !isAdminSession(ctx.session) && localStorage.getItem(mmKey) === '1');
-  } catch {}
+  const isListener = !!(ctx.session && !isAdminSession(ctx.session));
+  if (isListener) {
+    ctx.ui.library.sort = 'mmRating';
+    try {
+      const mmKey = 'dmp:showOwnerRatings:' + ((ctx.session && ctx.session.uid) || 'anon');
+      ctx.ui.showOwnerRatings = localStorage.getItem(mmKey) !== '0';
+    } catch {
+      ctx.ui.showOwnerRatings = true;
+    }
+  } else {
+    ctx.ui.showOwnerRatings = false;
+  }
   if (!DEMO && ctx.session && ctx.session.provider !== 'drive-legacy') {
     idb.setDbName(dbNameForSession({ demoMode: '', uid: ctx.session.uid }));
     if (!isAdminSession(ctx.session)) {

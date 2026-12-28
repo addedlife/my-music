@@ -53,17 +53,21 @@ test.describe('Multi-user auth gates, RBAC, and Admin page', () => {
   test('Listener can toggle Show MusicMan’s Ratings via Yes/No popup, see blue stars & heart, and filter by blue or yellow stars', async ({ page }) => {
     await page.goto('/?demo=1&role=listener');
     await page.waitForSelector('[data-testid="view-library"]');
-    // Pill visible for listener
+    // On by default for listener + sorted by MusicMan’s Rating by default
     const pill = page.locator('[data-testid="pill-mm-ratings"]');
     await expect(pill).toBeVisible();
-    await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
+    await expect(pill).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-testid="sort-label"]')).toHaveText('MusicMan’s Rating');
+    await expect(page.locator('[data-testid="mm-row-ratings"]').first()).toBeVisible();
 
-    // Click pill -> Yes/No popup
+    // Toggle off, then click pill again -> Yes/No popup -> Yes turns back on
+    await pill.click();
+    await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
     await pill.click();
     await expect(page.getByText('Show MusicMan’s ratings with blue stars and heart?')).toBeVisible();
     await page.getByRole('button', { name: 'Yes' }).click();
 
-    // Blue stars/heart badges now visible on rows
+    // Blue stars/heart badges visible again on rows
     await expect(page.locator('[data-testid="mm-row-ratings"]').first()).toBeVisible();
     await expect(page.locator('[data-testid="pill-mm-rated"]')).toBeVisible();
     await expect(page.locator('[data-testid="pill-mm-liked"]')).toBeVisible();

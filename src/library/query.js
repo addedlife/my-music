@@ -8,6 +8,7 @@ export const SORTS = [
   { id: 'oldest', label: 'Oldest' },
   { id: 'uploaded', label: 'Recently Uploaded' },
   { id: 'rating', label: 'Highest Rated' },
+  { id: 'mmRating', label: 'MusicMan’s Rating' },
   { id: 'plays', label: 'Most Played' },
   { id: 'duration', label: 'Duration' },
 ];
@@ -105,6 +106,9 @@ export function sortTracks(tracks, sort, stateTracks = {}, opts = {}) {
     case 'rating': {
       const m = new Map(arr.map((t) => [t.fileId, st(t)]));
       return arr.sort((a, b) => m.get(b.fileId).rating - m.get(a.fileId).rating || m.get(b.fileId).plays - m.get(a.fileId).plays || byTitle(a, b));
+    }
+    case 'mmRating': {
+      return arr.sort((a, b) => (Number(b.mmRating) || 0) - (Number(a.mmRating) || 0) || (b.mmLiked ? 1 : 0) - (a.mmLiked ? 1 : 0) || byTitle(a, b));
     }
     case 'plays': {
       const m = new Map(arr.map((t) => [t.fileId, st(t)]));

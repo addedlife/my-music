@@ -145,6 +145,7 @@ function scrubLabel(ctx, sort, t) {
     const m = /^(\d{4})-(\d{2})/.exec(String(t.created || '')); return m ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : '';
   }
   if (sort === 'rating') { const r = ctx.store.stats(t.fileId).rating; return r ? r + '\u2605' : 'Unrated'; }
+  if (sort === 'mmRating') { const r = Number(t.mmRating) || 0; return r ? r + '\u2605' : 'Unrated'; }
   if (sort === 'plays') { const p = ctx.store.stats(t.fileId).plays; return p + (p === 1 ? ' play' : ' plays'); }
   if (sort === 'duration') return t.durationText || '';
   return '';
@@ -179,7 +180,7 @@ export function libraryView(ctx, root) {
     }).join('') + '</div>' +
       '<div class="pills-t"><button class="pill icon' + (ui.stacked ? ' on' : '') + '" data-testid="stack-btn" aria-pressed="' + !!ui.stacked + '" aria-label="Stack songs by name" title="Stack songs with the same name">' + icon('layers', 16) + '<span class="pl-lbl">Stack</span></button>' +
       '<button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="More filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
-      '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + SORTS.find((s) => s.id === ui.sort).label + '</span></button></div>';
+      '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + (SORTS.find((s) => s.id === ui.sort) || SORTS[0]).label + '</span></button></div>';
   };
   const header = '<div class="search"><span class="s-ic">' + icon('search', 18) + '</span><input type="search" dir="auto" autocomplete="off" spellcheck="false" placeholder="Search songs, lyrics, styles" aria-label="Search" data-testid="search-input" value="' + escapeHtml(ui.query) + '"><button class="s-clear" data-testid="search-clear" aria-label="Clear search"' + (ui.query ? '' : ' hidden') + '>' + icon('x', 14) + '</button></div><div class="pills" data-testid="pills"></div>';
   if (!ui.expandedStacks) ui.expandedStacks = new Set();
@@ -244,7 +245,7 @@ export function libraryView(ctx, root) {
     const fb = e.target.closest('[data-testid="filters-btn"]');
     if (fb) { openFilters(fb); return; }
     const sb = e.target.closest('[data-testid="sort-btn"]');
-    if (sb) menu(sb, SORTS.map((s) => ({ id: s.id, label: s.label, checked: s.id === ui.sort, testid: 'sort-' + s.id })), (id) => { ui.sort = id; renderPills(); v.update(); }, { testid: 'sort-menu' });
+    if (sb) menu(sb, SORTS.filter((s) => s.id !== 'mmRating' || isListenerUser()).map((s) => ({ id: s.id, label: s.label, checked: s.id === ui.sort, testid: 'sort-' + s.id })), (id) => { ui.sort = id; renderPills(); v.update(); }, { testid: 'sort-menu' });
   });
   function openFilters(anchor) {
     const f = ui.filters;
