@@ -2,8 +2,8 @@
 // The build fills PRECACHE with every built file (see vite.config.js) and versions the cache, so the very first online
 // visit caches the whole app shell and the next launch works with no network at all. Never caches Google APIs or audio
 // (audio lives in IndexedDB).
-const BUILD = '350c773bc073';
-const PRECACHE = ["./apple-touch-icon.png","./assets/index-CWpPC0B6.js","./assets/index-K0rRjd3v.css","./favicon-32.png","./favicon.ico","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./index.html","./manifest.webmanifest","./robots.txt"];
+const BUILD = '7ee5355d7e01';
+const PRECACHE = ["./apple-touch-icon.png","./assets/index-BOs9lINo.css","./assets/index-CpzUkbMz.js","./favicon-32.png","./favicon.ico","./icon-192.png","./icon-512.png","./icon-maskable-512.png","./index.html","./manifest.webmanifest","./robots.txt"];
 const CACHE = 'dmp-shell-' + BUILD;
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const fresh = (u) => new Request(u, { cache: 'reload' }); // never fill the shell from the browser's HTTP cache

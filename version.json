@@ -1,1 +1,1 @@
-{"version":"2.34.3","build":"350c773bc073","buildTime":"2026-12-28T00:09:58.149Z","minSafeVersion":"0.0.0","notes":["Listener accounts now start with Show MusicMan’s Ratings turned on and the Library sorted by MusicMan’s star ratings by default."]}
+{"version":"2.35.0","build":"7ee5355d7e01","buildTime":"2026-12-28T00:18:12.577Z","minSafeVersion":"0.0.0","notes":["Blue MusicMan stars and hearts now sit directly behind the regular stars and hearts with a blue border when ratings overlap.","Extra filter pills moved into a cleaner, more spacious Filters popup."]}
