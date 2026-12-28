@@ -1,1 +1,1 @@
-{"version":"2.37.7","build":"1dae0b996477","buildTime":"2026-12-28T01:23:02.682Z","minSafeVersion":"0.0.0","notes":["Updated the sign-in screen to outlined pill buttons and inputs with the Google logo on Sign in with Google."]}
+{"version":"2.38.0","build":"e8bc3589ca43","buildTime":"2026-12-28T23:24:47.469Z","minSafeVersion":"0.0.0","notes":["Added My Voice to the Upmaster picker. It sings the song in your high-cry Voice and pushes it harder."]}
