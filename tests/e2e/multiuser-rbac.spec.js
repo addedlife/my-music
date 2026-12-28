@@ -63,9 +63,13 @@ test.describe('Multi-user auth gates, RBAC, and Admin page', () => {
     await expect(page.locator('.star.mm .mm-star-bg svg path').first()).toBeVisible();
     await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
 
-    // Toggle off, then click pill again -> Yes/No popup -> Yes turns back on
+    // Toggle off -> blue stars gone, sort switches away from MusicMan’s Rating and hides it from Sort menu
     await pill.click();
     await expect(page.locator('.stars.has-mm')).toHaveCount(0);
+    await expect(page.locator('[data-testid="sort-label"]')).not.toHaveText('MusicMan’s Rating');
+    await page.locator('[data-testid="sort-btn"]').click();
+    await expect(page.locator('[data-testid="sort-mmRating"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await pill.click();
     await expect(page.getByText('Show MusicMan’s ratings with blue stars and heart?')).toBeVisible();
     await page.getByRole('button', { name: 'Yes' }).click();
