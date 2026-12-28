@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.36.0',
+    notes: [
+      'Highest Rated now combines your stars and MusicMan’s blue stars by default, with a Settings toggle to split them.',
+      'Hebrew song titles now start on the left right after the icon, with any English sub-notes after a dash on the right.',
+    ],
+  },
+  {
     version: '2.35.2',
     notes: [
       'Hidden MusicMan’s Rating sort option whenever Show MusicMan’s Ratings is turned off.',

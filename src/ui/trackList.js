@@ -62,6 +62,21 @@ export class VirtualList {
   destroy() { this.scroller.removeEventListener('scroll', this.onScroll); this.ro.disconnect(); }
 }
 
+const HEB_RE = /[\u0590-\u05FF]/;
+export function formatTitleHtml(raw) {
+  const s = String(raw || '').trim();
+  if (!HEB_RE.test(s)) return escapeHtml(s);
+  const mParen = /^([\s\S]*?[\u0590-\u05FF][^(\-\u2013\u2014]*?)\s*\(([^)]+)\)\s*$/.exec(s);
+  if (mParen && !HEB_RE.test(mParen[2])) {
+    return '<bdi dir="rtl">' + escapeHtml(mParen[1].trim()) + '</bdi><span class="row-title-note"> – <bdi dir="ltr">' + escapeHtml(mParen[2].trim()) + '</bdi></span>';
+  }
+  const mDash = /^([\s\S]*?[\u0590-\u05FF][^\-\u2013\u2014]*?)\s*[\-\u2013\u2014]\s*([A-Za-z0-9][\s\S]*)$/.exec(s);
+  if (mDash && !HEB_RE.test(mDash[2])) {
+    return '<bdi dir="rtl">' + escapeHtml(mDash[1].trim()) + '</bdi><span class="row-title-note"> – <bdi dir="ltr">' + escapeHtml(mDash[2].trim()) + '</bdi></span>';
+  }
+  return '<bdi dir="rtl">' + escapeHtml(s) + '</bdi>';
+}
+
 export function trackRowHtml(t, ctx, { removable = false, editing = false, index = 0, total = 0, showJustAdded = false, inStack = false, inStackLast = false, swoop = false, stackIndex = 0, shiftY = 0 } = {}) {
   const st = ctx.store.stats(t.fileId);
   const isCur = ctx.engine.currentId === t.fileId;
@@ -83,7 +98,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   if (editing) {
     // Edit mode (playlists): just reorder + remove, nothing else to mis-tap.
     return '<div class="row editing" data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' + artHtml(t, 'sm') +
-      '<div class="row-meta"><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub) + '</div>' +
+      '<div class="row-meta"><div class="row-title" dir="ltr">' + formatTitleHtml(t.title) + '</div>' + subHtml(sub) + '</div>' +
       '<button class="ic" data-act="up" aria-label="Move up" data-testid="row-up"' + (index === 0 ? ' disabled' : '') + '>' + icon('arrowUp', 19) + '</button>' +
       '<button class="ic" data-act="down" aria-label="Move down" data-testid="row-down"' + (index >= total - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 19) + '</button>' +
       '<button class="ic danger" data-act="remove" aria-label="Remove from playlist" data-testid="row-remove">' + icon('trash', 18) + '</button></div>';
@@ -99,7 +114,7 @@ export function trackRowHtml(t, ctx, { removable = false, editing = false, index
   }
   return '<div class="row' + (isCur ? ' current' : '') + (justAdded ? ' just-added' : '') + (inStack ? ' in-stack' : '') + (inStackLast ? ' in-stack-last' : '') + animCls + '"' + animStyle + ' data-id="' + escapeHtml(t.fileId) + '" data-testid="track-row">' +
     '<button class="row-art" data-act="play" aria-label="Play">' + artHtml(t, 'sm', isCur) + (justAdded ? '<i class="just-dot" data-testid="just-added" title="Just added" aria-label="Just added"></i>' : '') + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
-    '<div class="row-meta" data-act="play"' + (!ctx.session || canEditLibrary(ctx.session) ? ' title="Double-tap to edit"' : '') + '><div class="row-title" dir="auto">' + escapeHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
+    '<div class="row-meta" data-act="play"' + (!ctx.session || canEditLibrary(ctx.session) ? ' title="Double-tap to edit"' : '') + '><div class="row-title" dir="ltr">' + formatTitleHtml(t.title) + '</div>' + subHtml(sub, true) + '</div>' +
     (() => {
       const showMm = !!(ctx.ui && ctx.ui.showOwnerRatings && ctx.session && !isAdminSession(ctx.session));
       const mmR = showMm ? (Number(t.mmRating) || 0) : 0;
@@ -132,7 +147,7 @@ export function stackRowHtml(item, ctx, { swoop = false, shiftY = 0 } = {}) {
   return '<div class="row row-stack' + (hasCur ? ' current' : '') + animCls + '"' + animStyle + ' data-depth="' + depth + '" data-id="stack:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-row">' +
     '<button class="row-art" data-stack-play="' + escapeHtml(item.key) + '" aria-label="Play stack">' + artHtml(lead, 'sm', hasCur) + '<span class="row-play">' + icon(playing ? 'pause' : 'play', 18) + '</span></button>' +
     '<div class="row-meta" data-stack-toggle="' + escapeHtml(item.key) + '" role="button" tabindex="0" aria-expanded="false">' +
-      '<div class="row-title" dir="auto">' + escapeHtml(item.label) + '</div>' +
+      '<div class="row-title" dir="ltr">' + formatTitleHtml(item.label) + '</div>' +
       '<div class="row-sub">' + playsHtml + '<span class="row-sub-main">' + subText + '</span></div>' +
     '</div>' +
     '<button type="button" class="stack-pill" data-stack-toggle="' + escapeHtml(item.key) + '" data-testid="stack-expand" aria-label="Expand ' + escapeHtml(item.label) + ' stack">' +
@@ -147,7 +162,7 @@ export function stackHeaderHtml(item, { swoop = false, shiftY = 0 } = {}) {
   return '<div class="row row-stack-head' + animCls + '"' + animStyle + ' data-id="stack-head:' + escapeHtml(item.key) + '" data-stack-key="' + escapeHtml(item.key) + '" data-testid="stack-header">' +
     '<div class="stack-head-main" data-stack-toggle="' + escapeHtml(item.key) + '" role="button" tabindex="0" aria-expanded="true">' +
       '<span class="stack-head-ic">' + icon('layers', 16) + '</span>' +
-      '<span class="stack-head-title" dir="auto">' + escapeHtml(item.label) + '</span>' +
+      '<span class="stack-head-title" dir="ltr">' + formatTitleHtml(item.label) + '</span>' +
       '<span class="stack-head-cnt">' + item.count + ' songs</span>' +
     '</div>' +
     '<button type="button" class="stack-pill open" data-stack-toggle="' + escapeHtml(item.key) + '" data-testid="stack-collapse" aria-label="Collapse ' + escapeHtml(item.label) + ' stack">' +

@@ -53,20 +53,31 @@ test.describe('Multi-user auth gates, RBAC, and Admin page', () => {
   test('Listener can toggle Show MusicMan’s Ratings via Yes/No popup, see blue stars & heart, and filter by blue or yellow stars', async ({ page }) => {
     await page.goto('/?demo=1&role=listener');
     await page.waitForSelector('[data-testid="view-library"]');
-    // On by default for listener + sorted by MusicMan’s Rating by default
+    // On by default for listener + Highest Rated (combined) by default; no separate MusicMan’s Rating in Sort menu until Split is enabled in Settings
     const pill = page.locator('[data-testid="pill-mm-ratings"]');
     await expect(pill).toBeVisible();
     await expect(pill).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('[data-testid="sort-label"]')).toHaveText('MusicMan’s Rating');
+    await expect(page.locator('[data-testid="sort-label"]')).toHaveText('Highest Rated');
+    await page.locator('[data-testid="sort-btn"]').click();
+    await expect(page.locator('[data-testid="sort-mmRating"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     // Overlaid blue stars appear directly on regular star controls (no extra pill badge per row)
     await expect(page.locator('.stars.has-mm').first()).toBeVisible();
     await expect(page.locator('.star.mm .mm-star-bg svg path').first()).toBeVisible();
     await expect(page.locator('[data-testid="mm-row-ratings"]')).toHaveCount(0);
 
-    // Toggle off -> blue stars gone, sort switches away from MusicMan’s Rating and hides it from Sort menu
+    // Enable Split ratings in Settings -> MusicMan’s Rating appears in Sort menu
+    await page.locator('[data-tab="offline"]').first().click();
+    await expect(page.locator('[data-testid="toggle-split-mm-ratings"]')).toBeVisible();
+    await page.locator('[data-testid="toggle-split-mm-ratings"]').check();
+    await page.locator('[data-tab="library"]').first().click();
+    await page.locator('[data-testid="sort-btn"]').click();
+    await expect(page.locator('[data-testid="sort-mmRating"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Toggle Show MusicMan’s Ratings off -> blue stars gone & MusicMan’s Rating hidden from Sort menu
     await pill.click();
     await expect(page.locator('.stars.has-mm')).toHaveCount(0);
-    await expect(page.locator('[data-testid="sort-label"]')).not.toHaveText('MusicMan’s Rating');
     await page.locator('[data-testid="sort-btn"]').click();
     await expect(page.locator('[data-testid="sort-mmRating"]')).toHaveCount(0);
     await page.keyboard.press('Escape');

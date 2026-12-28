@@ -105,6 +105,11 @@ export function sortTracks(tracks, sort, stateTracks = {}, opts = {}) {
     }
     case 'rating': {
       const m = new Map(arr.map((t) => [t.fileId, st(t)]));
+      if (opts && opts.combineMmRatings) {
+        const eff = (t) => Math.max(m.get(t.fileId).rating || 0, Number(t.mmRating) || 0);
+        const effLike = (t) => ((m.get(t.fileId).liked || t.mmLiked) ? 1 : 0);
+        return arr.sort((a, b) => eff(b) - eff(a) || effLike(b) - effLike(a) || m.get(b.fileId).plays - m.get(a.fileId).plays || byTitle(a, b));
+      }
       return arr.sort((a, b) => m.get(b.fileId).rating - m.get(a.fileId).rating || m.get(b.fileId).plays - m.get(a.fileId).plays || byTitle(a, b));
     }
     case 'mmRating': {

@@ -757,3 +757,5 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
 .account-head b{overflow-wrap:anywhere}
 .account-email{margin:0 0 10px!important;overflow-wrap:anywhere;word-break:break-word}
 .account-email a{color:inherit;text-decoration:none}
+
+.row-title-note{color:var(--mut);font-weight:500}

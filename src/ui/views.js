@@ -144,7 +144,7 @@ function scrubLabel(ctx, sort, t) {
     if (at) { const d = new Date(at); return MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
     const m = /^(\d{4})-(\d{2})/.exec(String(t.created || '')); return m ? MONTHS[Number(m[2]) - 1] + ' ' + m[1] : '';
   }
-  if (sort === 'rating') { const r = ctx.store.stats(t.fileId).rating; return r ? r + '\u2605' : 'Unrated'; }
+  if (sort === 'rating') { const own = ctx.store.stats(t.fileId).rating; const comb = !!(ctx.ui && ctx.ui.showOwnerRatings && !ctx.ui.splitOwnerRatings && ctx.session && !isAdminSession(ctx.session)); const r = comb ? Math.max(own || 0, Number(t.mmRating) || 0) : own; return r ? r + '\u2605' : 'Unrated'; }
   if (sort === 'mmRating') { const r = Number(t.mmRating) || 0; return r ? r + '\u2605' : 'Unrated'; }
   if (sort === 'plays') { const p = ctx.store.stats(t.fileId).plays; return p + (p === 1 ? ' play' : ' plays'); }
   if (sort === 'duration') return t.durationText || '';
@@ -176,14 +176,14 @@ export function libraryView(ctx, root) {
     }).join('') + '</div>' +
       '<div class="pills-t"><button class="pill icon' + (ui.stacked ? ' on' : '') + '" data-testid="stack-btn" aria-pressed="' + !!ui.stacked + '" aria-label="Stack songs by name" title="Stack songs with the same name">' + icon('layers', 16) + '<span class="pl-lbl">Stack</span></button>' +
       '<button class="pill icon' + (adv ? ' on' : '') + '" data-testid="filters-btn" aria-label="Filters">' + icon('sliders', 16) + '<span class="pl-lbl">Filters</span>' + (adv ? '<b class="badge">' + adv + '</b>' : '') + '</button>' +
-      '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + ((!showMm && ui.sort === 'mmRating') ? (ui.sort = 'rating') : null, (SORTS.find((s) => s.id === ui.sort) || SORTS[0]).label) + '</span></button></div>';
+      '<button class="pill icon" data-testid="sort-btn" aria-label="Sort">' + icon('sort', 16) + '<span class="pl-lbl" data-testid="sort-label">' + (((!showMm || !ctx.ui.splitOwnerRatings) && ui.sort === 'mmRating') ? (ui.sort = 'rating') : null, (SORTS.find((s) => s.id === ui.sort) || SORTS[0]).label) + '</span></button></div>';
   };
   const header = '<div class="search"><span class="s-ic">' + icon('search', 18) + '</span><input type="search" dir="auto" autocomplete="off" spellcheck="false" placeholder="Search songs, lyrics, styles" aria-label="Search" data-testid="search-input" value="' + escapeHtml(ui.query) + '"><button class="s-clear" data-testid="search-clear" aria-label="Clear search"' + (ui.query ? '' : ' hidden') + '>' + icon('x', 14) + '</button></div><div class="pills" data-testid="pills"></div>';
   if (!ui.expandedStacks) ui.expandedStacks = new Set();
   const v = listView(ctx, root, {
     title: 'Library', headerExtra: header, rail: { mode: () => (ui.sort === 'title' ? 'letters' : 'scrub'), label: (t) => scrubLabel(ctx, ui.sort, t) },
     actionsHtml: '<button class="btn tonal sm" data-testid="download-view" title="Save the songs shown here for offline">' + icon('download', 16) + 'Download</button>',
-    getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks, librarySortOpts(ctx.store)),
+    getTracks: () => sortTracks(filterTracks(ctx.store.tracks, { query: ui.query, filters: ui.filters, stateTracks: ctx.store.state.tracks, offlineIds: ctx.store.offline, searchIndex: ctx.store.search }), ui.sort, ctx.store.state.tracks, { ...librarySortOpts(ctx.store), combineMmRatings: isListenerUser() && !!ctx.ui.showOwnerRatings && !ctx.ui.splitOwnerRatings }),
     emptyHtml: () => ctx.store.tracks.length ? '<div class="empty-ic">' + icon('search', 28) + '</div><h3>No matches</h3><p>Try a different word or clear your filters.</p><button class="btn tonal sm" data-testid="clear-filters">Clear search & filters</button>' : emptyLibraryHtml(ctx),
     showJustAdded: true,
     isStacked: () => !!ui.stacked,
@@ -242,7 +242,7 @@ export function libraryView(ctx, root) {
     const fb = e.target.closest('[data-testid="filters-btn"]');
     if (fb) { openFilters(fb); return; }
     const sb = e.target.closest('[data-testid="sort-btn"]');
-    if (sb) menu(sb, SORTS.filter((s) => s.id !== 'mmRating' || (isListenerUser() && ctx.ui.showOwnerRatings)).map((s) => ({ id: s.id, label: s.label, checked: s.id === ui.sort, testid: 'sort-' + s.id })), (id) => { ui.sort = id; renderPills(); v.update(); }, { testid: 'sort-menu' });
+    if (sb) menu(sb, SORTS.filter((s) => s.id !== 'mmRating' || (isListenerUser() && ctx.ui.showOwnerRatings && ctx.ui.splitOwnerRatings)).map((s) => ({ id: s.id, label: s.label, checked: s.id === ui.sort, testid: 'sort-' + s.id })), (id) => { ui.sort = id; renderPills(); v.update(); }, { testid: 'sort-menu' });
   });
   function openFilters(anchor) {
     const f = ui.filters;
@@ -626,6 +626,7 @@ export function offlineView(ctx, root) {
     const accountPanel = ctx.session && ctx.session.provider !== 'drive-legacy' ? ('<section class="panel" data-testid="account-panel"><h2 class="sec-h">' + icon('user', 18) + 'Account</h2><div class="account-head"><b>' + escapeHtml(ctx.session.displayName || ctx.session.email || 'Signed in') + '</b><span class="role-pill ' + escapeHtml(ctx.session.role) + '">' + escapeHtml(ctx.session.role) + '</span></div>' + (ctx.session.email ? '<p class="muted small account-email">' + escapeHtml(ctx.session.email) + '</p>' : '') + '<div class="row-btns"><button class="btn ghost sm" data-o="auth-signout" data-testid="settings-signout">Sign out</button></div></section>') : '';
     const html = '<div class="scroller"><header class="vhead"><div class="title-row"><h1>Settings</h1></div></header><div class="o-grid">' +
       accountPanel +
+      (!adminMode ? '<section class="panel" data-testid="ratings-prefs-panel"><h2 class="sec-h">' + icon('star', 18) + 'Ratings</h2><label class="admin-toggle"><input type="checkbox" data-o="split-mm-ratings" data-testid="toggle-split-mm-ratings"' + (ctx.ui.splitOwnerRatings ? ' checked' : '') + '><div><b>Split MusicMan’s ratings from mine</b><div class="muted small">Off (default): Highest Rated sorts your stars and MusicMan’s blue stars together. Turn on to sort by MusicMan’s ratings separately.</div></div></label></section>' : '') +
       (adminMode ? '<section class="panel"><h2 class="sec-h">' + icon('cloud', 18) + 'Google Drive</h2><p class="conn" data-testid="conn-status">' + conn + '</p><div class="row-btns">' +
         (ad.kind !== 'mock' && ad.isConfigured() && !ad.hasValidToken() ? '<button class="btn primary sm" data-o="connect" data-testid="connect">Connect Google Drive</button>' : '') +
         (ad.kind !== 'mock' && ad.hasValidToken() ? '<button class="btn ghost sm" data-o="disconnect">Sign out</button>' : '') +
@@ -759,7 +760,21 @@ export function offlineView(ctx, root) {
     }
     else if (a === 'export') A.exportState();
   };
-  root.onchange = (e) => { const i = e.target.closest('[data-testid="import-state"]'); if (i && i.files[0]) { ctx.actions.importState(i.files[0]).then(render); i.value = ''; } };
+  root.onchange = (e) => {
+    const chk = e.target.closest('[data-o="split-mm-ratings"]');
+    if (chk) {
+      ctx.ui.splitOwnerRatings = !!chk.checked;
+      if (!ctx.ui.splitOwnerRatings && ctx.ui.library.sort === 'mmRating') ctx.ui.library.sort = 'rating';
+      try {
+        const uidKey = (ctx.session && ctx.session.uid) || 'anon';
+        localStorage.setItem('dmp:splitOwnerRatings:' + uidKey, ctx.ui.splitOwnerRatings ? '1' : '0');
+      } catch {}
+      toast(ctx.ui.splitOwnerRatings ? 'Ratings split — MusicMan’s Rating added to Sort' : 'Ratings combined under Highest Rated');
+      return;
+    }
+    const i = e.target.closest('[data-testid="import-state"]');
+    if (i && i.files[0]) { ctx.actions.importState(i.files[0]).then(render); i.value = ''; }
+  };
   root.addEventListener('toggle', (e) => {
     const d = e.target; if (!d || d.tagName !== 'DETAILS') return;
     if (d.dataset.testid === 'suno-log') suno.logOpen = d.open;

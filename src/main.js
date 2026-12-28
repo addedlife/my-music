@@ -56,7 +56,7 @@ const activeTabs = () => canViewAdmin(ctx.session) ? [...BASE_TABS, ['admin', 'A
 
 const ctx = {
   store, adapter, sync, downloads, edits, thumbs, auth: authClient, session: null, engine: null, actions: {},
-  ui: { tab: 'library', playlistDetail: null, showOwnerRatings: false, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
+  ui: { tab: 'library', playlistDetail: null, showOwnerRatings: false, splitOwnerRatings: false, library: { query: '', filters: defaultFilters(), sort: 'newest' } },
   view: null,
   nav(tab, detail = null) { ctx.ui.tab = tab; ctx.ui.playlistDetail = tab === 'playlists' ? detail : null; renderView(); },
   rerender() { renderView(); },
@@ -505,15 +505,18 @@ async function mountSignedInApp() {
   ctx.session = authClient.session;
   const isListener = !!(ctx.session && !isAdminSession(ctx.session));
   if (isListener) {
-    ctx.ui.library.sort = 'mmRating';
+    ctx.ui.library.sort = 'rating';
+    const uidKey = (ctx.session && ctx.session.uid) || 'anon';
     try {
-      const mmKey = 'dmp:showOwnerRatings:' + ((ctx.session && ctx.session.uid) || 'anon');
-      ctx.ui.showOwnerRatings = localStorage.getItem(mmKey) !== '0';
+      ctx.ui.showOwnerRatings = localStorage.getItem('dmp:showOwnerRatings:' + uidKey) !== '0';
+      ctx.ui.splitOwnerRatings = localStorage.getItem('dmp:splitOwnerRatings:' + uidKey) === '1';
     } catch {
       ctx.ui.showOwnerRatings = true;
+      ctx.ui.splitOwnerRatings = false;
     }
   } else {
     ctx.ui.showOwnerRatings = false;
+    ctx.ui.splitOwnerRatings = false;
   }
   if (!DEMO && ctx.session && ctx.session.provider !== 'drive-legacy') {
     idb.setDbName(dbNameForSession({ demoMode: '', uid: ctx.session.uid }));
