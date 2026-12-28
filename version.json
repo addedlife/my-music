@@ -1,1 +1,1 @@
-{"version":"2.37.3","build":"704c1f7229e8","buildTime":"2026-12-28T00:53:27.574Z","minSafeVersion":"0.0.0","notes":["Made MusicMan blue stars slightly larger and overlapping yellow stars slightly smaller so the blue border stands out clearly."]}
+{"version":"2.37.4","build":"b659af90bd9f","buildTime":"2026-12-28T00:55:55.550Z","minSafeVersion":"0.0.0","notes":["Fixed album art not loading on listener accounts by exposing range reads on the remote library adapter."]}
