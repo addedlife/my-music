@@ -1,1 +1,1 @@
-{"version":"2.35.2","build":"c000ee5a1c05","buildTime":"2026-12-28T00:27:54.455Z","minSafeVersion":"0.0.0","notes":["Hidden MusicMan’s Rating sort option whenever Show MusicMan’s Ratings is turned off."]}
+{"version":"2.36.0","build":"b74e559207de","buildTime":"2026-12-28T00:38:21.683Z","minSafeVersion":"0.0.0","notes":["Highest Rated now combines your stars and MusicMan’s blue stars by default, with a Settings toggle to split them.","Hebrew song titles now start on the left right after the icon, with any English sub-notes after a dash on the right."]}
