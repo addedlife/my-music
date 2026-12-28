@@ -174,7 +174,7 @@ export function stackRowHtml(item, ctx, { swoop = false, shiftY = 0 } = {}) {
       const on = i <= maxOwn;
       const isMm = showMm && i <= maxMm;
       const inner = isMm
-        ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', 17) + '</span><span class="star-fg">' + icon('star', 13) + '</span>'
+        ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', 20) + '</span><span class="star-fg">' + icon('star', on ? 11 : 13) + '</span>'
         : icon('star', 13);
       stars += '<span class="st-star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + '">' + inner + '</span>';
     }

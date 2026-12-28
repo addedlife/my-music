@@ -37,7 +37,7 @@ export function starsHtml(rating, { size = 16, cls = '', testid = '', mmRating =
     const on = i <= rating;
     const isMm = mm > 0 && i <= mm;
     const inner = isMm
-      ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', size + 5) + '</span><span class="star-fg">' + icon('star', size) + '</span>'
+      ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', size + 8) + '</span><span class="star-fg">' + icon('star', on ? Math.max(10, size - 2) : size) + '</span>'
       : icon('star', size);
     s += '<button class="star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + '" data-act="rate" data-v="' + i + '" role="radio" aria-checked="' + (i === rating) + '" aria-label="Rate ' + i + ' star' + (i > 1 ? 's' : '') + (isMm ? ' (MusicMan rated ' + mm + ')' : '') + '">' + inner + '</button>';
   }

@@ -763,7 +763,7 @@ input,textarea,select,[contenteditable=true],.lyrics,.style-text,.bl-row-text,.b
 
 /* Collapsed stack peak rating summary (read-only descriptive stars + heart) */
 .stack-rating{display:inline-flex;align-items:center;gap:1px;flex:none;margin-right:6px;cursor:pointer}
-.st-star{position:relative;width:16px;height:20px;display:grid;place-items:center;color:var(--star)}
+.st-star{position:relative;width:19px;height:22px;display:grid;place-items:center;color:var(--star)}
 .st-star .mm-star-bg{position:absolute;inset:0;display:grid;place-items:center;color:#3b82f6;pointer-events:none;z-index:0}
 .st-star .star-fg{position:relative;z-index:1;display:grid;place-items:center}
 .st-star.mm:not(.on) .star-fg{opacity:0}
