@@ -1,1 +1,1 @@
-{"version":"2.34.0","build":"163faa306e73","buildTime":"2026-12-27T23:53:03.819Z","minSafeVersion":"0.0.0","notes":["Added a Show MusicMan’s Ratings pill for listener accounts with a Yes/No popup, synced blue stars and blue heart, and blue plus yellow star rating filters."]}
+{"version":"2.34.1","build":"36ef243cc388","buildTime":"2026-12-28T00:01:16.447Z","minSafeVersion":"0.0.0","notes":["Fixed the Account card in Settings so long email addresses stay neatly inside the card instead of overlapping the Sync card."]}
