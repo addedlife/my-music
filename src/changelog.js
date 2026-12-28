@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.38.0',
+    notes: [
+      'Added My Voice to the Upmaster picker. It sings the song in your high-cry Voice and pushes it harder.',
+    ],
+  },
+  {
     version: '2.37.7',
     notes: [
       'Updated the sign-in screen to outlined pill buttons and inputs with the Google logo on Sign in with Google.',

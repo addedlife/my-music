@@ -153,7 +153,7 @@ describe('Upmaster two-step popup markup', () => {
     expect(htmlMissing).toContain('data-testid="upmaster-open-settings"');
   });
 
-  it('Step 2 selects General Upmaster by default and includes all 5 options plus custom text field', () => {
+  it('Step 2 selects General Upmaster by default and includes all options plus custom text field', () => {
     const html = renderUpmasterStep2Body({ track: SAMPLE_TRACK });
     expect(html).toContain('What would you like to do?');
     expect(html).toContain('value="general_upmaster" checked');
