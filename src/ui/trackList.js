@@ -141,6 +141,43 @@ export function stackRowHtml(item, ctx, { swoop = false, shiftY = 0 } = {}) {
   const source = escapeHtml(rowSource(lead.model) || '');
   const playsHtml = '<span class="row-plays' + (totalPlays ? '' : ' zero') + '" data-testid="stack-plays" title="' + totalPlays + ' total play' + (totalPlays === 1 ? '' : 's') + '">' + icon('play', 10) + '<span>' + totalPlays + '</span></span>';
   const subText = item.count + ' songs' + (source ? ' · ' + source : '');
+  const showMm = !!(ctx.ui && ctx.ui.showOwnerRatings && ctx.session && !isAdminSession(ctx.session));
+  let maxOwn = 0, maxMm = 0, anyLiked = false, anyMmLiked = false;
+  for (const t of item.tracks) {
+    const st = ctx.store.stats(t.fileId);
+    if ((st.rating || 0) > maxOwn) maxOwn = st.rating || 0;
+    if (st.liked) anyLiked = true;
+    if (showMm) {
+      const mr = Number(t.mmRating) || 0;
+      if (mr > maxMm) maxMm = mr;
+      if (t.mmLiked) anyMmLiked = true;
+    }
+  }
+  const peak = Math.max(maxOwn, maxMm);
+  let stackRatingHtml = '';
+  if (peak > 0 || anyLiked || anyMmLiked) {
+    let stars = '';
+    for (let i = 1; i <= peak; i++) {
+      const on = i <= maxOwn;
+      const isMm = showMm && i <= maxMm;
+      const inner = isMm
+        ? '<span class="mm-star-bg" aria-hidden="true">' + icon('star', 17) + '</span><span class="star-fg">' + icon('star', 13) + '</span>'
+        : icon('star', 13);
+      stars += '<span class="st-star' + (on ? ' on' : '') + (isMm ? ' mm' : '') + '">' + inner + '</span>';
+    }
+    let heart = '';
+    if (anyLiked || anyMmLiked) {
+      const hInner = anyMmLiked
+        ? '<span class="mm-heart-bg" aria-hidden="true">' + icon('heartFill', 17) + '</span><span class="heart-fg">' + icon('heartFill', 13) + '</span>'
+        : icon('heartFill', 14);
+      heart = '<span class="st-heart' + (anyLiked ? ' on' : '') + (anyMmLiked ? ' mm-liked' : '') + '">' + hInner + '</span>';
+    }
+    const tipParts = [];
+    if (maxOwn) tipParts.push('Best rated: ' + maxOwn + '★');
+    if (maxMm) tipParts.push('MusicMan best: ' + maxMm + '★');
+    if (anyLiked || anyMmLiked) tipParts.push('Has liked take');
+    stackRatingHtml = '<span class="stack-rating" data-testid="stack-rating" data-stack-toggle="' + escapeHtml(item.key) + '" title="' + escapeHtml(tipParts.join(' · ')) + '" aria-label="' + escapeHtml(tipParts.join(', ')) + '">' + stars + heart + '</span>';
+  }
   const depth = item.count >= 3 ? '3' : '2';
   const animCls = swoop ? ' apple-gather' : (shiftY ? ' apple-shift' : '');
   const animStyle = !swoop && shiftY ? ' style="--shift-y:' + shiftY + 'px"' : '';
@@ -150,6 +187,7 @@ export function stackRowHtml(item, ctx, { swoop = false, shiftY = 0 } = {}) {
       '<div class="row-title" dir="ltr">' + formatTitleHtml(item.label) + '</div>' +
       '<div class="row-sub">' + playsHtml + '<span class="row-sub-main">' + subText + '</span></div>' +
     '</div>' +
+    stackRatingHtml +
     '<button type="button" class="stack-pill" data-stack-toggle="' + escapeHtml(item.key) + '" data-testid="stack-expand" aria-label="Expand ' + escapeHtml(item.label) + ' stack">' +
       '<span>' + item.count + '</span>' + icon('chevronDown', 14) +
     '</button>' +

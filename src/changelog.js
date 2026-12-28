@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.36.1',
+    notes: [
+      'Collapsed song stacks now show the highest star rating and heart contained inside (yellow, blue, or overlaid).',
+    ],
+  },
+  {
     version: '2.36.0',
     notes: [
       'Highest Rated now combines your stars and MusicMan’s blue stars by default, with a Settings toggle to split them.',
