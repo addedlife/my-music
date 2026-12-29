@@ -14,6 +14,7 @@ export const UPMASTER_OPTIONS = [
   { id: 'clean_reverb', label: 'Clean reverb', desc: 'More aggressive reverb & backwash removal pass', defaultOn: false },
   { id: 'perfect_meter', label: 'Perfect the meter', desc: 'Tighten lyric rhythm and syllable phrasing', defaultOn: false },
   { id: 'high_evocative_notes', label: 'Get more high evocative notes', desc: 'Lift vocal peaks and emotional intensity', defaultOn: false },
+  { id: 'real_voice', label: 'MyVoice', desc: 'Sing it in your own voice, same tune, from your Shema Voice', defaultOn: false },
   { id: 'my_voice', label: 'HighHartz', desc: 'Sing it in the HighHartz high-cry Voice and push it harder', defaultOn: false },
   { id: 'pronunciation_realism', label: 'Improve pronunciation realism', desc: 'Cleaner, more natural vocal articulation', defaultOn: false },
 ];
