@@ -1,1 +1,1 @@
-{"version":"2.39.0","build":"436f80663ea3","buildTime":"2026-12-29T06:53:01.045Z","minSafeVersion":"0.0.0","notes":["Added MyVoice to the Upmaster picker. It sings the song in your own voice and keeps the same tune."]}
+{"version":"2.39.1","build":"052f97c648a9","buildTime":"2026-12-30T14:38:05.454Z","minSafeVersion":"0.0.0","notes":["Opening MusicMan inside Shamash signs you in automatically.","Google Drive stays connected on every device where you are signed in as the owner, so cover art and songs load without reconnecting."]}
