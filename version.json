@@ -1,1 +1,1 @@
-{"version":"2.39.1","build":"052f97c648a9","buildTime":"2026-12-30T14:38:05.454Z","minSafeVersion":"0.0.0","notes":["Opening MusicMan inside Shamash signs you in automatically.","Google Drive stays connected on every device where you are signed in as the owner, so cover art and songs load without reconnecting."]}
+{"version":"2.39.2","build":"53b6d79d4c8d","buildTime":"2026-12-30T20:41:03.576Z","minSafeVersion":"0.0.0","notes":["Reconnect Google Drive opens the Google sign-in window again on iPhone and iPad when the automatic connection is unavailable."]}
