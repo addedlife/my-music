@@ -8,5 +8,19 @@
   ],
   "firestore": {
     "rules": "firestore.merged.rules"
+  },
+  "hosting": {
+    "site": "musicman-connect",
+    "public": "connect-site",
+    "cleanUrls": true,
+    "rewrites": [
+      {
+        "source": "/oauth/**",
+        "function": {
+          "functionId": "musicmanApi",
+          "region": "us-central1"
+        }
+      }
+    ]
   }
 }

@@ -1,3 +1,4 @@
+import { createDriveLink } from './driveLink.mjs';
 import { onRequest } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { initializeApp, getApps } from 'firebase-admin/app';
@@ -17,16 +18,19 @@ const PLAYER_STATE_FILE_ID = process.env.MUSICMAN_PLAYER_STATE_FILE_ID || '10Ubl
 
 let cachedToken = { access_token: '', expiresAt: 0, scope: '' };
 
-async function loadDriveRefreshToken() {
-  if (process.env.MUSICMAN_DRIVE_REFRESH_TOKEN) {
-    return process.env.MUSICMAN_DRIVE_REFRESH_TOKEN;
+async function loadDriveGrant() {
+  const col = getFirestore().collection('_musicman_auth');
+  const [grant, client] = await Promise.all([col.doc('webGrant').get(), col.doc('webClient').get()]);
+  if (grant.exists && client.exists && grant.data().refreshToken) {
+    return { client_id: client.data().clientId, client_secret: client.data().clientSecret, refresh_token: grant.data().refreshToken };
   }
-  const snap = await getFirestore().collection('_musicman_auth').doc('session').get();
-  const data = snap.exists ? snap.data() : null;
-  if (!data || !data.refreshToken) {
-    throw new Error('Google Drive refresh token not linked in _musicman_auth/session');
+  let refreshToken = process.env.MUSICMAN_DRIVE_REFRESH_TOKEN || '';
+  if (!refreshToken) {
+    const snap = await col.doc('session').get();
+    refreshToken = (snap.exists && snap.data().refreshToken) || '';
   }
-  return String(data.refreshToken);
+  if (!refreshToken) throw new Error('Google Drive refresh token not linked in _musicman_auth/session');
+  return { client_id: GOOGLE_DRIVE_CLIENT_ID.value(), client_secret: GOOGLE_DRIVE_CLIENT_SECRET.value(), refresh_token: String(refreshToken) };
 }
 
 async function mintOwnerAccessToken({ fresh = false } = {}) {
@@ -34,18 +38,16 @@ async function mintOwnerAccessToken({ fresh = false } = {}) {
   if (!fresh && cachedToken.access_token && cachedToken.expiresAt - Date.now() > 10 * 60_000) {
     return { access_token: cachedToken.access_token, expires_in: Math.floor((cachedToken.expiresAt - Date.now()) / 1000), scope: cachedToken.scope };
   }
-  const refreshToken = await loadDriveRefreshToken();
+  const grant = await loadDriveGrant();
   const resp = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      client_id: GOOGLE_DRIVE_CLIENT_ID.value(),
-      client_secret: GOOGLE_DRIVE_CLIENT_SECRET.value(),
-      refresh_token: refreshToken,
+      ...grant,
       grant_type: 'refresh_token',
     }),
   });
-  if (!resp.ok) throw new Error('Drive token refresh failed (' + resp.status + ')');
+  if (!resp.ok) { console.error('Drive token refresh failed', resp.status); throw new Error('Drive token refresh failed (' + resp.status + ')'); }
   const data = await resp.json();
   cachedToken = {
     access_token: data.access_token,
@@ -111,6 +113,8 @@ const driveAdapter = {
   },
 };
 
+const driveLink = createDriveLink({ db: getFirestore(), onLinked: () => { cachedToken = { access_token: '', expiresAt: 0, scope: '' }; } });
+
 export const musicmanApi = onRequest(
   {
     region: 'us-central1',
@@ -122,7 +126,11 @@ export const musicmanApi = onRequest(
       AUDIO_HMAC_SECRET,
     ],
   },
-  (req, res) => {
+  async (req, res) => {
+    if (req.method === 'GET' && String(req.path || '').startsWith('/oauth/')) {
+      try { if (await driveLink(req.path, req.query || {}, res)) return; }
+      catch (e) { console.error('drive link error', e && e.message); res.status(500).end('Something went wrong. Try again.'); return; }
+    }
     const ownerEmails = (process.env.MUSICMAN_OWNER_EMAILS || DEFAULT_OWNER_EMAILS.join(','))
       .split(',')
       .map((s) => s.trim())
