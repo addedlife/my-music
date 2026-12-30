@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   OAuthProvider,
   signInWithPopup,
+  signInWithCustomToken,
   signInWithRedirect,
   getRedirectResult,
   signInWithEmailAndPassword,
@@ -15,6 +16,7 @@ import {
   browserLocalPersistence,
   signOut as fbSignOut,
 } from 'firebase/auth';
+import { isEmbedded, requestHandoffToken, pauseHandoff, handoffPaused } from './shamashHandoff.js';
 
 const CONFIG_KEY = 'dmp:authConfig:v1';
 const DEFAULT_API_BASE = 'https://us-central1-onetaskonly-app.cloudfunctions.net/musicmanApi';
@@ -185,6 +187,12 @@ export class AuthClient {
     } catch {}
     if (typeof this.fbAuth.authStateReady === "function") {
       try { await this.fbAuth.authStateReady(); } catch {}
+    }
+    if (!this.fbAuth.currentUser && isEmbedded() && !handoffPaused()) {
+      try {
+        const custom = await requestHandoffToken();
+        if (custom) await signInWithCustomToken(this.fbAuth, custom);
+      } catch {} // fall through to the normal sign-in screen
     }
 
     return new Promise((resolve) => {
@@ -373,7 +381,12 @@ export class AuthClient {
     return this.bootstrap();
   }
 
+  getOwnerDriveToken({ fresh = false } = {}) {
+    return this.apiFetch('/admin/drive-token', { method: 'POST', body: { fresh } });
+  }
+
   async signOut() {
+    if (!this.demo && isEmbedded()) pauseHandoff();
     if (this.fbAuth) { try { await fbSignOut(this.fbAuth); } catch {} }
     this.fbUser = null;
     this.session = null;

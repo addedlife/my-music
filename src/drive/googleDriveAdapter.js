@@ -24,6 +24,8 @@ const EXTRA_ID_KEY = 'dmp:extraFileId';
 const EXPORTER_STATUS_NAME = 'exporter-status.json';
 const EXPORTER_COMMAND_NAME = 'exporter-command.json';
 const EXPORTER_COMMAND_ID_KEY = 'dmp:exporterCommandFileId';
+const ACCOUNT_OFF_KEY = 'dmp:accountDriveOff'; // this device was disconnected on purpose
+const ACCOUNT_TOKEN_KEY = 'dmp:accountToken';
 const HINT_KEY = 'dmp:loginHint'; // the signed-in Google account, so reconnect skips the account chooser
 
 let gisPromise = null;
@@ -86,6 +88,31 @@ export class GoogleDriveAdapter extends EventTarget {
     this.restoreStoredToken();
     this.restoreProxySession();
   }
+  // A signed-in owner gets Drive tokens from musicmanApi with their account, so no device pairing is needed.
+  useAccountTokens(fetchToken) { this._accountTokens = fetchToken; this._accountFailedAt = 0; }
+  hasAccountTokens() {
+    if (!this._accountTokens) return false;
+    try { return localStorage.getItem(ACCOUNT_OFF_KEY) !== '1'; } catch { return true; }
+  }
+  canRefreshSilently() { return this.hasAccountTokens() || this.hasProxySession(); }
+  setAccountOff(off) { try { if (off) localStorage.setItem(ACCOUNT_OFF_KEY, '1'); else localStorage.removeItem(ACCOUNT_OFF_KEY); } catch {} }
+  isAccountToken() { try { return !!this.token && localStorage.getItem(ACCOUNT_TOKEN_KEY) === String(this.tokenExpiry); } catch { return false; } }
+  async accountRefresh() {
+    if (this._accountFailedAt && Date.now() - this._accountFailedAt < 20000) return { ok: false, reason: 'http' };
+    try {
+      const body = await this._accountTokens({ fresh: !!this._forceFresh });
+      this._forceFresh = false;
+      if (!body || !body.access_token) throw new Error('No token');
+      this._accountFailedAt = 0;
+      // Never inherit the previous token's scopes: this one may not include editing.
+      this.applyTokenResponse({ ...body, scope: body.scope || BASE_SCOPES }, { remember: true, account: true });
+      return { ok: true };
+    } catch (e) {
+      if (e && (e.status === 403 || e.status === 404)) { this._accountTokens = null; return { ok: false, reason: 'unauthorized' }; }
+      this._accountFailedAt = Date.now();
+      return { ok: false, reason: 'http' };
+    }
+  }
   restoreProxySession() {
     const s = readProxySession();
     this.proxySessionToken = s.sessionToken;
@@ -135,15 +162,16 @@ export class GoogleDriveAdapter extends EventTarget {
   preload() { if (this.isConfigured()) loadGis().catch(() => {}); }
   consented() {
     try {
-      return this.hasProxySession() || localStorage.getItem('dmp:consented') === '1' || !!localStorage.getItem(HINT_KEY) || !!parseStoredToken(localStorage.getItem(TOKEN_KEY));
-    } catch { return this.hasProxySession(); }
+      return this.hasAccountTokens() || this.hasProxySession() || localStorage.getItem('dmp:consented') === '1' || !!localStorage.getItem(HINT_KEY) || !!parseStoredToken(localStorage.getItem(TOKEN_KEY));
+    } catch { return this.canRefreshSilently(); }
   }
 
-  applyTokenResponse(resp, { remember = true } = {}) {
+  applyTokenResponse(resp, { remember = true, account = false } = {}) {
     this.token = resp.access_token;
     this.tokenExpiry = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
     this.grantedScopes = resp.scope || this.grantedScopes || '';
     this.persistToken();
+    try { if (account) localStorage.setItem(ACCOUNT_TOKEN_KEY, String(this.tokenExpiry)); else localStorage.removeItem(ACCOUNT_TOKEN_KEY); } catch {}
     try { localStorage.setItem('dmp:consented', '1'); } catch {}
     if (this.hasEditAccess()) try { localStorage.setItem(EDIT_KEY, '1'); } catch {}
     if (remember) this.rememberAccount();
@@ -242,6 +270,13 @@ export class GoogleDriveAdapter extends EventTarget {
     if (this._silent) return this._silent;
     this._silent = (async () => {
       await this.hydrateProxySession();
+      if (this.hasAccountTokens()) {
+        // Keep a Google token that can edit for its last minutes; the account token may not have that access.
+        if (this.hasEditAccess() && !this.isAccountToken()) return true;
+        const r = await this.accountRefresh();
+        if (r.ok) return true;
+        if (r.reason === 'http' && !this.hasProxySession()) return this.hasValidToken();
+      }
       if (this.hasProxySession()) {
         const r = await this.proxyRefresh();
         if (r.ok) return true;
@@ -297,13 +332,16 @@ export class GoogleDriveAdapter extends EventTarget {
   }
 
   disconnect() {
-    const t = this.token;
+    // Revoking an account token at Google would cut off the shared server grant on every device.
+    const t = this.isAccountToken() ? null : this.token;
+    if (this._accountTokens) this.setAccountOff(true);
     try { localStorage.removeItem(HINT_KEY); } catch {}
     this.revokeProxySession().catch(() => {});
     this.clearToken();
     try { if (t && window.google) window.google.accounts.oauth2.revoke(t, () => {}); } catch {}
   }
   async disconnectProxy() {
+    if (this._accountTokens) this.setAccountOff(true);
     await this.revokeProxySession();
     this.clearToken();
   }
@@ -338,6 +376,8 @@ export class GoogleDriveAdapter extends EventTarget {
       }
       if (res.status === 401) {
         if (!retriedAuth) {
+          this._forceFresh = this.isAccountToken();
+          this._accountFailedAt = 0;
           this.token = null; this.tokenExpiry = 0;
           const ok = await this.silentRefresh();
           if (ok) return this.request(url, opts, { signal, retries, retriedAuth: true });

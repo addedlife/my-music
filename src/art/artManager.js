@@ -124,7 +124,10 @@ export class ArtManager extends EventTarget {
   async run({ track, key, blob }) {
     try {
       let found; let useBlob = blob || await idb.getCached(track.fileId).catch(() => null);
-      const online = !!(this.adapter && this.adapter.fetchRange && this.adapter.hasValidToken() && !(this.rangeErrors >= 3));
+      if (this.rangeErrors >= 3 && Date.now() - (this.rangeErrorAt || 0) >= FAIL_RETRY) this.rangeErrors = 0; // a short outage must not stop covers for the whole session
+      const ad = this.adapter;
+      if (ad && ad.fetchRange && !ad.hasValidToken() && ad.canRefreshSilently && ad.canRefreshSilently()) await ad.ensureAuth().catch(() => false);
+      const online = !!(ad && ad.fetchRange && ad.hasValidToken() && !(this.rangeErrors >= 3));
       // A downloaded copy of an older file (different size than the library says) loses to a fresh range read when online
       const want = this.sizeOf(track);
       if (useBlob && online && want && useBlob.size !== want && !blob) useBlob = null;
@@ -143,7 +146,7 @@ export class ArtManager extends EventTarget {
       this.changed(entry.hash);
     } catch (e) {
       if (e && e.name === 'AuthRequiredError') return;
-      if (e && e.name === 'TypeError') this.rangeErrors = (this.rangeErrors || 0) + 1; // network/CORS failure: after 3 in a row stop range reads (covers still come from played / downloaded files)
+      if (e && e.name === 'TypeError') { this.rangeErrors = (this.rangeErrors || 0) + 1; this.rangeErrorAt = Date.now(); } // network/CORS failure: after 3 in a row stop range reads (covers still come from played / downloaded files)
       this.failedAt.set(key, Date.now());
     }
   }

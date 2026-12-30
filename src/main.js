@@ -419,9 +419,13 @@ A.trackMenu = (anchor, id) => {
   }, { testid: 'track-menu' });
 };
 A.openSetup = () => { if (!isAdminSession(ctx.session)) return; openSetupModal(); };
-A.signOut = async () => { await authClient.signOut(); await purgeUserCaches({ engine: ctx.engine, art, reload: true }); };
+A.signOut = async () => { if (adapter.isAccountToken && adapter.isAccountToken()) adapter.clearToken(); await authClient.signOut(); await purgeUserCaches({ engine: ctx.engine, art, reload: true }); };
 A.connect = async () => {
-  try { await adapter.connect(); toast('Connected to Google Drive'); renderBanner(); await sync.fullSync(); edits.process(); }
+  try {
+    let ok = false;
+    if (adapter._accountTokens) { adapter.setAccountOff(false); adapter._accountFailedAt = 0; ok = await adapter.ensureAuth(); }
+    if (!ok) await adapter.connect();
+    toast('Connected to Google Drive'); renderBanner(); await sync.fullSync(); edits.process(); }
   catch (e) { toast(e.message || 'Could not connect', { kind: 'err' }); }
   renderBanner();
 };
@@ -652,6 +656,7 @@ async function mountSignedInApp() {
   }
   if (!DEMO && ctx.session && ctx.session.provider !== 'drive-legacy') {
     idb.setDbName(dbNameForSession({ demoMode: '', uid: ctx.session.uid }));
+    if (isAdminSession(ctx.session) && adapter.useAccountTokens) adapter.useAccountTokens((o) => authClient.getOwnerDriveToken(o));
     if (!isAdminSession(ctx.session)) {
       adapter = new RemoteLibraryAdapter({ authClient });
       ctx.adapter = adapter;

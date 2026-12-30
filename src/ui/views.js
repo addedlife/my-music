@@ -599,7 +599,7 @@ export function offlineView(ctx, root) {
     if (!alive) return;
     const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
     const conn = ad.kind === 'mock' ? '<span class="dot ok"></span>Demo library (no Google account)' : !ad.isConfigured() ? '<span class="dot"></span>Not set up' : ad.hasValidToken() ? '<span class="dot ok"></span>Connected to Google Drive' : '<span class="dot warn"></span>Signed out — your library still works offline';
-    const proxyOn = ad.kind !== 'mock' && ad.hasProxySession && ad.hasProxySession();
+    const proxyOn = ad.kind !== 'mock' && ad.canRefreshSilently && ad.canRefreshSilently();
     const proxyPanel = ad.kind === 'mock' ? '' : renderProxySignInPanel({ linked: proxyOn, manualOpen: proxyUi.manualOpen, tokenValue: proxyUi.tokenValue });
     const syncLabel = { idle: 'Not synced yet', ok: 'Up to date', syncing: sync.message || 'Syncing…', error: 'Could not sync: ' + sync.message, auth: 'Reconnect to sync', offline: 'Offline — will sync later' }[sync.state] || '';
     const dlPct = prog.total ? (prog.fraction != null ? prog.fraction : ((prog.done + prog.failed) / prog.total)) * 100 : 0;

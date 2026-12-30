@@ -335,4 +335,23 @@ describe('musicmanApi hardened backend', () => {
     expect(verifyAudioParams({ fileId: 'f2', uid: 'u1', exp, sig, secret: 's' })).toBe(false);
     expect(hashEmail('A@B.com')).toBe(hashEmail(' a@b.com '));
   });
+
+  it('hands a Shamash owner over to the library owner account only', async () => {
+    const call = (t) => invoke(handler, { method: 'POST', path: '/session/handoff', headers: t ? { authorization: 'Bearer ' + t } : {} });
+    auth.createCustomToken = vi.fn(async (uid) => 'custom-' + uid);
+    auth.getUserByEmail = vi.fn(async () => ({ uid: 'uid-lib', emailVerified: true }));
+    drive.ownerEmail = async () => 'weremarried15years@gmail.com';
+    expect((await call()).status).toBe(401);
+    await db.collection('musicman_users').doc('uid-bob').set({ uid: 'uid-bob', role: 'admin', status: 'active' });
+    expect((await call('tok-bob')).status).toBe(403);
+    expect((await invoke(handler, { method: 'POST', path: '/admin/drive-token', headers: { authorization: 'Bearer tok-bob' } })).status).toBe(403);
+    tokens['tok-unv2'] = { ...tokens['tok-owner'], email_verified: false };
+    expect((await call('tok-unv2')).status).toBe(403);
+    expect(auth.createCustomToken).not.toHaveBeenCalled();
+    expect((await call('tok-owner')).json.customToken).toBe('custom-uid-owner');
+    await db.collection('musicman_users').doc('uid-lib').set({ uid: 'uid-lib', role: 'admin', status: 'active' });
+    expect((await call('tok-owner')).json.customToken).toBe('custom-uid-lib');
+    await db.collection('musicman_users').doc('uid-owner').set({ uid: 'uid-owner', role: 'admin', status: 'revoked' });
+    expect((await call('tok-owner')).status).toBe(403);
+  });
 });

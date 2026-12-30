@@ -15,7 +15,7 @@ const INDEX_FILE_ID = process.env.MUSICMAN_INDEX_FILE_ID || '1X0p6hAlUEf_viBEfwu
 const EXTRA_FILE_ID = process.env.MUSICMAN_EXTRA_FILE_ID || '1F-yGAYHCF3qmUW1cXpVIJa60CeJuUOPp';
 const PLAYER_STATE_FILE_ID = process.env.MUSICMAN_PLAYER_STATE_FILE_ID || '10UblW0WRPZDx68PLs9ZQJHWpHb-BTyko';
 
-let cachedToken = { access_token: '', expiresAt: 0 };
+let cachedToken = { access_token: '', expiresAt: 0, scope: '' };
 
 async function loadDriveRefreshToken() {
   if (process.env.MUSICMAN_DRIVE_REFRESH_TOKEN) {
@@ -29,9 +29,10 @@ async function loadDriveRefreshToken() {
   return String(data.refreshToken);
 }
 
-async function mintOwnerAccessToken() {
-  if (cachedToken.access_token && cachedToken.expiresAt - Date.now() > 60_000) {
-    return { access_token: cachedToken.access_token, expires_in: Math.floor((cachedToken.expiresAt - Date.now()) / 1000) };
+async function mintOwnerAccessToken({ fresh = false } = {}) {
+  // The app refreshes 5 minutes early, so never hand out a token with less than 10 left.
+  if (!fresh && cachedToken.access_token && cachedToken.expiresAt - Date.now() > 10 * 60_000) {
+    return { access_token: cachedToken.access_token, expires_in: Math.floor((cachedToken.expiresAt - Date.now()) / 1000), scope: cachedToken.scope };
   }
   const refreshToken = await loadDriveRefreshToken();
   const resp = await fetch('https://oauth2.googleapis.com/token', {
@@ -49,8 +50,9 @@ async function mintOwnerAccessToken() {
   cachedToken = {
     access_token: data.access_token,
     expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
+    scope: String(data.scope || ''),
   };
-  return { access_token: data.access_token, expires_in: Number(data.expires_in || 3600) };
+  return { access_token: data.access_token, expires_in: Number(data.expires_in || 3600), scope: cachedToken.scope };
 }
 
 async function driveGetJson(fileId) {
@@ -64,6 +66,10 @@ async function driveGetJson(fileId) {
 
 const driveAdapter = {
   mintOwnerAccessToken,
+  async ownerEmail() {
+    const snap = await getFirestore().collection('_musicman_auth').doc('session').get();
+    return (snap.exists && snap.data().email) || '';
+  },
   async loadLibraryManifest() {
     const [idx, extra, ownerState] = await Promise.all([
       driveGetJson(INDEX_FILE_ID),

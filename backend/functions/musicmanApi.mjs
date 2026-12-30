@@ -8,6 +8,9 @@ export const DEFAULT_OWNER_EMAILS = [
   'rabbidanziger@hocsouthbend.com',
 ];
 
+// Same list as isAdmin() in Shamash's firestore.rules.
+export const SHAMASH_OWNER_EMAILS = ['rabbidanziger@hocsouthbend.com', 'ydanziger20@gmail.com'];
+
 export const PROD_ORIGINS = new Set([
   'https://addedlife.github.io',
   'https://onetaskonly-app.web.app',
@@ -265,7 +268,7 @@ export function createMusicManApiHandler({
 
         const email = normalizeEmail(decoded.email);
         const emailVerified = !!decoded.email_verified;
-        const provider = (decoded.firebase && decoded.firebase.sign_in_provider) || 'unknown';
+        const signInProvider = (decoded.firebase && decoded.firebase.sign_in_provider) || 'unknown';
         const bodyName = req.body && typeof req.body.displayName === 'string' ? req.body.displayName.trim().slice(0, 120) : '';
         const incomingName = decoded.name || bodyName || '';
         const t = now();
@@ -275,6 +278,7 @@ export function createMusicManApiHandler({
         const userRecord = await db.runTransaction(async (tx) => {
           const userSnap = await tx.get(userRef);
           const existing = userSnap && userSnap.exists ? userSnap.data() : null;
+          const provider = signInProvider === 'custom' && existing && existing.provider ? existing.provider : signInProvider;
 
           // Never auto-reactivate a revoked user!
           if (existing && existing.status === 'revoked') {
@@ -343,6 +347,37 @@ export function createMusicManApiHandler({
           },
           providers: { google: true, email: true, apple: settings.appleSignInEnabled },
         });
+      }
+
+      // 2b. Shamash hands its signed-in owner over to the MusicMan frame inside it.
+      if (method === 'POST' && path === '/session/handoff') {
+        const resAuth = await authenticate(req);
+        if (resAuth.error) return sendJson(res, resAuth.error, { ok: false, error: resAuth.message });
+        const { decoded } = resAuth;
+        const email = normalizeEmail(decoded.email);
+        if (!decoded.email_verified || decoded.relay_device || !SHAMASH_OWNER_EMAILS.includes(email) || !ownerSet.has(email)) {
+          return sendJson(res, 403, { ok: false, code: 'forbidden', error: 'Owner access required' });
+        }
+        if (!(await checkRateLimit('handoff_' + decoded.uid, 20, 60_000))) return sendJson(res, 429, { ok: false, error: 'Too many requests' });
+        const record = async (uid) => { const s = await db.collection('musicman_users').doc(uid).get(); return s && s.exists ? s.data() : null; };
+        const own = await record(decoded.uid);
+        if (own && own.status === 'revoked') return sendJson(res, 403, { ok: false, code: 'revoked', error: 'Access revoked' });
+        // Land in the same account the owner uses on its own: the one that owns the Drive library.
+        let targetUid = decoded.uid;
+        let targetEmail = email;
+        if (!own && drive.ownerEmail && auth.getUserByEmail) {
+          try {
+            const libEmail = normalizeEmail(await drive.ownerEmail());
+            if (libEmail && libEmail !== email && ownerSet.has(libEmail)) {
+              const lib = await auth.getUserByEmail(libEmail);
+              const rec = lib && !lib.disabled && lib.emailVerified ? await record(lib.uid) : null;
+              if (rec && rec.status === 'active' && rec.role === 'admin') { targetUid = lib.uid; targetEmail = libEmail; }
+            }
+          } catch {}
+        }
+        const customToken = await auth.createCustomToken(targetUid);
+        await writeAudit({ actorUid: decoded.uid, actorEmail: email, action: 'shamash_handoff', targetUid, targetEmail });
+        return sendJson(res, 200, { ok: true, customToken });
       }
 
       // 3. Read-only library index (strict field whitelist for listeners)
@@ -449,7 +484,9 @@ export function createMusicManApiHandler({
       if (method === 'POST' && path === '/admin/drive-token') {
         const check = await requireActiveUser(req, { adminOnly: true });
         if (check.error) return sendJson(res, check.error, { ok: false, code: check.code, error: check.message });
-        const tok = await drive.mintOwnerAccessToken();
+        // The owner's own Drive access is never handed to an invited admin.
+        if (!ownerSet.has(normalizeEmail(check.decoded.email))) return sendJson(res, 403, { ok: false, code: 'forbidden', error: 'Owner access required' });
+        const tok = await drive.mintOwnerAccessToken({ fresh: !!(req.body && req.body.fresh) });
         return sendJson(res, 200, { ok: true, ...tok });
       }
 

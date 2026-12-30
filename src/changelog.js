@@ -6,6 +6,13 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.39.1',
+    notes: [
+      'Opening MusicMan inside Shamash signs you in automatically.',
+      'Google Drive stays connected on every device where you are signed in as the owner, so cover art and songs load without reconnecting.',
+    ],
+  },
+  {
     version: '2.39.0',
     notes: [
       'Added MyVoice to the Upmaster picker. It sings the song in your own voice and keeps the same tune.',
