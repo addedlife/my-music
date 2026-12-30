@@ -6,6 +6,12 @@
 // no em-dashes, no semicolons. This is a "what just changed" panel, not the archive: git log is that.
 export const CHANGELOG = [
   {
+    version: '2.39.2',
+    notes: [
+      'Reconnect Google Drive opens the Google sign-in window again on iPhone and iPad when the automatic connection is unavailable.',
+    ],
+  },
+  {
     version: '2.39.1',
     notes: [
       'Opening MusicMan inside Shamash signs you in automatically.',

@@ -70,6 +70,26 @@ describe('Drive tokens from the signed-in account', () => {
     const [ad] = make(() => Promise.reject(Object.assign(new Error('no'), { status: 403 })));
     expect(await ad.ensureAuth()).toBe(false); expect(ad.hasAccountTokens()).toBe(false);
   });
+  it('opens Google during the tap once the server has failed', async () => {
+    const [ad, fn] = make(vi.fn(() => Promise.reject(Object.assign(new Error('down'), { status: 500 }))));
+    ad.connect = vi.fn(() => Promise.resolve());
+    expect(await ad.restoreSession()).toBe(false);
+    const p = ad.reconnect();
+    expect(ad.connect).toHaveBeenCalledTimes(1); // synchronous, inside the tap
+    expect(await p).toBe(true); expect(fn).toHaveBeenCalledTimes(1);
+  });
+  it('asks for a fresh tap instead of opening Google late', async () => {
+    const [ad] = make(() => Promise.reject(Object.assign(new Error('down'), { status: 500 })));
+    ad.connect = vi.fn(() => Promise.resolve());
+    ad.setAccountOff(true);
+    expect(await ad.reconnect()).toBe(false); expect(ad.connect).not.toHaveBeenCalled();
+    const p = ad.reconnect({ direct: true }); expect(ad.connect).toHaveBeenCalledTimes(1); await p;
+  });
+  it('explains a blocked sign-in window in plain words', async () => {
+    const [ad] = make();
+    window.google.accounts.oauth2.initTokenClient = (c) => ({ requestAccessToken: () => c.error_callback({ type: 'popup_failed_to_open' }) });
+    await expect(ad.connect()).rejects.toThrow(/blocked/);
+  });
   it('covers load after the token lapsed', async () => {
     const [ad] = make();
     ad.fetchRange = vi.fn(async () => new Uint8Array(16));

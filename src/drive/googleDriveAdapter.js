@@ -89,7 +89,7 @@ export class GoogleDriveAdapter extends EventTarget {
     this.restoreProxySession();
   }
   // A signed-in owner gets Drive tokens from musicmanApi with their account, so no device pairing is needed.
-  useAccountTokens(fetchToken) { this._accountTokens = fetchToken; this._accountFailedAt = 0; }
+  useAccountTokens(fetchToken) { this._accountTokens = fetchToken; this._accountFailedAt = 0; this._accountDown = false; }
   hasAccountTokens() {
     if (!this._accountTokens) return false;
     try { return localStorage.getItem(ACCOUNT_OFF_KEY) !== '1'; } catch { return true; }
@@ -104,14 +104,28 @@ export class GoogleDriveAdapter extends EventTarget {
       this._forceFresh = false;
       if (!body || !body.access_token) throw new Error('No token');
       this._accountFailedAt = 0;
+      this._accountDown = false;
       // Never inherit the previous token's scopes: this one may not include editing.
       this.applyTokenResponse({ ...body, scope: body.scope || BASE_SCOPES }, { remember: true, account: true });
       return { ok: true };
     } catch (e) {
       if (e && (e.status === 403 || e.status === 404)) { this._accountTokens = null; return { ok: false, reason: 'unauthorized' }; }
       this._accountFailedAt = Date.now();
+      this._accountDown = true;
       return { ok: false, reason: 'http' };
     }
+  }
+  // Reconnect from a tap. Safari only lets Google's window open during the tap itself, so the
+  // window is never opened after waiting on the server. Resolves false when a fresh tap is needed.
+  async reconnect({ direct = false } = {}) {
+    if (!direct && this._accountTokens && !this._accountDown) {
+      this.setAccountOff(false);
+      this._accountFailedAt = 0;
+      return this.ensureAuth();
+    }
+    if (this._accountTokens) this.setAccountOff(false); // the background refresh keeps trying the server
+    await this.connect();
+    return true;
   }
   restoreProxySession() {
     const s = readProxySession();
@@ -203,7 +217,14 @@ export class GoogleDriveAdapter extends EventTarget {
           this.applyTokenResponse(resp, { remember: !silent });
           finish();
         },
-        error_callback: (e) => { clearTimeout(timer); finish(new Error((e && e.type) || 'Sign-in was closed')); },
+        error_callback: (e) => {
+          clearTimeout(timer);
+          const type = (e && e.type) || '';
+          const err = new Error(type === 'popup_failed_to_open' ? 'The Google sign-in window was blocked. Allow pop-ups for MusicMan and try again.'
+            : type === 'popup_closed' || !type ? 'Sign-in was closed' : 'Google sign-in did not finish. Try again.');
+          err.code = type;
+          finish(err);
+        },
       });
       const opts = { prompt: silent ? 'none' : (prompt ?? (this.consented() ? '' : 'consent')) };
       let hint = ''; try { hint = localStorage.getItem(HINT_KEY) || ''; } catch {}

@@ -420,13 +420,17 @@ A.trackMenu = (anchor, id) => {
 };
 A.openSetup = () => { if (!isAdminSession(ctx.session)) return; openSetupModal(); };
 A.signOut = async () => { if (adapter.isAccountToken && adapter.isAccountToken()) adapter.clearToken(); await authClient.signOut(); await purgeUserCaches({ engine: ctx.engine, art, reload: true }); };
-A.connect = async () => {
+const askGoogleTap = () => toast('Google Drive needs you to sign in', { action: 'Sign in', onAction: () => A.connect({ direct: true }), timeout: 10000 });
+A.connect = async (opts) => {
   try {
-    let ok = false;
-    if (adapter._accountTokens) { adapter.setAccountOff(false); adapter._accountFailedAt = 0; ok = await adapter.ensureAuth(); }
-    if (!ok) await adapter.connect();
+    const direct = !!(opts && opts.direct === true);
+    if (adapter.reconnect) { if (!(await adapter.reconnect({ direct }))) { askGoogleTap(); renderBanner(); return; } }
+    else await adapter.connect();
     toast('Connected to Google Drive'); renderBanner(); await sync.fullSync(); edits.process(); }
-  catch (e) { toast(e.message || 'Could not connect', { kind: 'err' }); }
+  catch (e) {
+    if (!(e && e.code && Date.now() - (A._connectErrAt || 0) < 2600)) toast(e.message || 'Could not connect', { kind: 'err' });
+    if (e && e.code) A._connectErrAt = Date.now();
+  }
   renderBanner();
 };
 A.linkProxySession = async (sessionToken) => {
@@ -535,12 +539,12 @@ A.refreshLibrary = async () => {
   }
 };
 A.syncNow = async () => {
-  if (!(await A.ensureDrive())) { A.connect(); return; }
+  if (!(await A.ensureDrive())) { askGoogleTap(); return; }
   try { await sync.syncNow(); toast('Synced'); } catch (e) { toast(e.message || 'Sync failed', { kind: 'err' }); }
 };
 A.syncNewFiles = async () => {
   if (!isAdminSession(ctx.session)) return;
-  if (!(await A.ensureDrive())) { A.connect(); return; }
+  if (!(await A.ensureDrive())) { askGoogleTap(); return; }
   try { const n = await sync.syncNewFiles(); toast(n ? 'Added ' + n + ' new song' + (n === 1 ? '' : 's') : 'No new files found'); } catch (e) { toast(e.message || 'Failed', { kind: 'err' }); }
 };
 A.exportState = () => {
